@@ -56,6 +56,7 @@ h1{font-family:'Barlow Condensed',sans-serif;font-weight:800;font-size:clamp(22p
 .card-row img{width:48px;height:48px;border-radius:8px;object-fit:cover;background:rgba(255,255,255,0.08);flex-shrink:0;}
 .card-row .ph{width:48px;height:48px;border-radius:8px;background:rgba(255,255,255,0.08);display:flex;align-items:center;justify-content:center;font-weight:700;color:rgba(255,255,255,0.4);flex-shrink:0;}
 .card-row .info{flex:1;min-width:160px;}
+.remarks-input{flex-basis:100%;width:100%;margin-top:6px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.18);border-radius:8px;color:inherit;padding:8px 10px;font:inherit;font-size:13px;resize:vertical}
 .card-row .rname{font-weight:700;font-size:15px;}
 .card-row .rmeta{opacity:.55;font-size:12px;margin-top:2px;}
 .card-row .rcode{font-size:11px;color:#FFD700;margin-top:3px;}
@@ -189,6 +190,7 @@ table.ex-table{width:100%;border-collapse:collapse;font-size:13.5px;}
       <div id="naadStat" style="background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.2);border-radius:10px;padding:12px 14px;margin-bottom:12px;font-size:14px;">Loading…</div>
       <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:8px;">
         <button class="ex-btn" id="naadCreate">1. Create NAAD accounts</button>
+        <button class="ex-btn" id="naadPhotos">Send photos to NAAD</button>
         <button class="ex-btn" id="naadMail">2. Email parents their login</button>
         <button class="ex-btn" id="naadCsv">Download list (CSV)</button>
       </div>
@@ -891,10 +893,24 @@ table.ex-table{width:100%;border-collapse:collapse;font-size:13.5px;}
       if (d.status !== 'ok') { box.textContent = 'Could not load. Deploy the latest Code.gs as a new version first.'; return; }
       naadData = d;
       box.innerHTML = (d.configured ? '<span style="color:#7CFC9A">● NAAD link is set up</span>' : '<span style="color:#FFB3B3">● Not set up: add NAAD_URL and NAAD_SECRET in Script Properties</span>') +
-        '<br>Approved nominees: <b>' + d.approved + '</b> · With NAAD account: <b>' + d.withId + '</b> · Parents emailed: <b>' + d.emailed + '</b>';
-      document.getElementById('naadList').innerHTML = d.nominees.length ? '<table class="ex-table"><thead><tr><th>Nominee</th><th>Category</th><th>NAAD ID</th><th>Emailed</th></tr></thead><tbody>' +
-        d.nominees.map(n => '<tr><td><b>' + exEsc(n.name) + '</b><br><span style="opacity:.6;font-size:12px;">' + exEsc(n.school) + '</span></td><td style="font-size:12.5px;">' + exEsc(n.category) + '</td><td style="font-family:monospace;font-size:12px;">' + (n.naadId ? exEsc(n.naadId) : '—') + '</td><td>' + (n.emailed ? '✅' : '—') + '</td></tr>').join('') + '</tbody></table>' : '';
+        '<br>Approved nominees: <b>' + d.approved + '</b> · With NAAD account: <b>' + d.withId + '</b> · Photos sent: <b>' + (d.photos || 0) + '</b> · Parents emailed: <b>' + d.emailed + '</b>';
+      document.getElementById('naadList').innerHTML = d.nominees.length ? '<table class="ex-table"><thead><tr><th>Nominee</th><th>Category</th><th>NAAD ID</th><th>Emailed</th><th>On NAAD</th></tr></thead><tbody>' +
+        d.nominees.map(n => '<tr><td><b>' + exEsc(n.name) + '</b><br><span style="opacity:.6;font-size:12px;">' + exEsc(n.school) + '</span></td><td style="font-size:12.5px;">' + exEsc(n.category) + '</td><td style="font-family:monospace;font-size:12px;">' + (n.naadId ? exEsc(n.naadId) : '—') + '</td><td>' + (n.emailed ? '✅' : '—') + '</td><td class="naad-prof" data-id="' + exEsc(n.naadId || '') + '" style="font-size:12px;">…</td></tr>').join('') + '</tbody></table>' : '';
+      loadNaadProfiles();
     } catch (e) { box.textContent = 'Network error — try again.'; }
+  }
+  // What each nominee has done on NAAD (read-only)
+  async function loadNaadProfiles(){
+    try {
+      const d = await api('naadProfiles');
+      document.querySelectorAll('.naad-prof').forEach(td => {
+        if (d.status !== 'ok') { td.textContent = 'n/a'; return; }
+        const p = (d.profiles || {})[td.dataset.id];
+        if (!td.dataset.id || !p) { td.textContent = '—'; return; }
+        td.innerHTML = (p.hasPin ? '🔑 logged in' : '⏳ not logged in yet') +
+          (p.codes ? '<br>' + p.completed + '/' + p.codes + ' quiz done' + (p.bestScore !== null ? ' · ' + p.bestScore + '%' + (p.badge ? ' ' + exEsc(p.badge) : '') : '') : '<br><span style="opacity:.6">no pendrive code yet</span>');
+      });
+    } catch (e) { document.querySelectorAll('.naad-prof').forEach(td => td.textContent = 'n/a'); }
   }
   async function naadRun(action, extra, label, busyBtn){
     busyBtn.disabled = true; naadMsg(null, label + '…');
@@ -906,6 +922,15 @@ table.ex-table{width:100%;border-collapse:collapse;font-size:13.5px;}
   document.getElementById('naadCreate').addEventListener('click', async e => {
     const d = await naadRun('naadCreateAccounts', {}, 'Creating accounts', e.target); if (!d) return;
     naadMsg(true, d.message || ('Created ' + d.created + ' NAAD account' + (d.created === 1 ? '' : 's') + '.')); loadNaad();
+  });
+  document.getElementById('naadPhotos').addEventListener('click', async e => {
+    let total = 0, missing = [], guard = 0;
+    while (guard++ < 12) {
+      const d = await naadRun('naadSyncPhotos', {}, 'Sending photos (' + total + ' so far)', e.target); if (!d) return;
+      total += d.saved; missing = missing.concat(d.noPhoto || []);
+      if (!d.left) break;
+    }
+    naadMsg(true, 'Photos sent to NAAD: ' + total + '.' + (missing.length ? ' No usable photo for: ' + missing.join(', ') + '.' : '')); loadNaad();
   });
   document.getElementById('naadMail').addEventListener('click', async e => {
     if (!confirm('Email each parent/guardian their child\'s NAAD Account ID and one-time activation code? (Only those not already emailed.)')) return;
@@ -1053,6 +1078,7 @@ table.ex-table{width:100%;border-collapse:collapse;font-size:13.5px;}
           </div>
           <input class="score-input" type="number" min="0" max="70" placeholder="0-70" id="score-${n.ref}" value="${n.judgeScore ?? ''}">
           <button class="save-score-btn" data-ref="${n.ref}">Save</button>
+          <textarea class="remarks-input" id="rem-${n.ref}" maxlength="600" rows="2" placeholder="Judges' remarks (shown to the student on their NAAD profile)">${(n.judgeRemarks || '').replace(/&/g,'&amp;').replace(/</g,'&lt;')}</textarea>
         </div>
       `).join('');
       groupsEl.appendChild(group);
@@ -1079,10 +1105,11 @@ table.ex-table{width:100%;border-collapse:collapse;font-size:13.5px;}
     btn.disabled = true;
     btn.textContent = 'Saving…';
     try {
-      const data = await api('setJudgeScore', { ref, score });
+      const remarks = (document.getElementById('rem-' + ref) || {}).value || '';
+      const data = await api('setJudgeScore', { ref, score, remarks });
       if (data.status === 'ok') {
         const nom = allNominees.find(n => n.ref === ref);
-        if (nom) nom.judgeScore = score;
+        if (nom) { nom.judgeScore = score; nom.judgeRemarks = remarks; }
         judgeStatus.className = 'log-status ok';
         judgeStatus.textContent = `Saved score for ${nom ? nom.name : ref}.`;
         renderJudgeGroups();
