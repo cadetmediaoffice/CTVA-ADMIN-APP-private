@@ -165,6 +165,7 @@ table.ex-table{width:100%;border-collapse:collapse;font-size:13.5px;}
       <button class="tab-btn" data-tab="naad">NAAD link</button>
       <button class="tab-btn" data-tab="registration">Registration</button>
       <button class="tab-btn" data-tab="leaderboard">Leaderboard</button>
+      <button class="tab-btn" data-tab="cards">Nominee cards</button>
       <button class="tab-btn" data-tab="ticker">Ticker</button>
     </div>
 
@@ -220,6 +221,24 @@ table.ex-table{width:100%;border-collapse:collapse;font-size:13.5px;}
       <textarea id="regMsgText" rows="3" class="lb-input" maxlength="300" placeholder="Registration is now closed. Thank you for your interest."></textarea>
       <div style="margin-top:12px;"><button class="ex-btn" id="regSave">Save</button></div>
       <div class="log-status" id="regMsg"></div>
+    </div>
+
+    <div class="pane" id="pane-cards">
+      <p style="opacity:.75;font-size:13.5px;line-height:1.6;margin-bottom:12px;">Makes a personal <b>"you can climb"</b> picture for each nominee: their photo, current position, votes, exactly how many votes separate them from the next position (and from the top 3), and a short message asking them and their supporters to vote. Every number comes from the saved vote counts, so update the votes first (Import votes or Log Votes). Each picture also gets a ready WhatsApp caption.</p>
+      <label class="lb-field" for="ncWho">Who</label>
+      <select id="ncWho" class="lb-input"><option value="all">All approved nominees</option><option value="below3">Everyone outside the top 3</option><option value="under">Only nominees below the vote target</option></select>
+      <label class="lb-field" for="ncTargetN">Vote target</label>
+      <input type="number" id="ncTargetN" class="lb-input" value="200" min="1">
+      <label class="lb-field" for="ncHow">How to vote line (shown on the picture and caption)</label>
+      <input type="text" id="ncHow" class="lb-input" value="Vote on the CTVA website or with the Nalo / SmartCast code">
+      <label class="lb-field" for="ncEnds">Voting line</label>
+      <input type="text" id="ncEnds" class="lb-input" value="VOTING ENDS 31 DECEMBER 2026">
+      <label class="lb-field" for="ncLink">Website link for the caption (optional)</label>
+      <input type="text" id="ncLink" class="lb-input" placeholder="https://...">
+      <label style="display:block;margin:12px 0 4px;font-size:14px;cursor:pointer;"><input type="checkbox" id="ncSkip0"> Leave out nominees with 0 votes</label>
+      <div style="margin-top:14px;"><button class="ex-btn" id="ncGo">Make nominee pictures</button> <button class="ex-btn ghost" id="ncZip" style="display:none;">⬇ Download all (ZIP)</button></div>
+      <div class="log-status" id="ncMsg"></div>
+      <div id="ncOut"></div>
     </div>
 
     <div class="pane" id="pane-leaderboard">
@@ -435,7 +454,7 @@ table.ex-table{width:100%;border-collapse:collapse;font-size:13.5px;}
       // Redraw the lists only when that cannot disturb what you are typing.
       const el = document.activeElement;
       if (el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return;
-      if (currentTab === 'logvotes' || currentTab === 'judgescores' || currentTab === 'ticker' || currentTab === 'import' || currentTab === 'visibility' || currentTab === 'naad') return;
+      if (currentTab === 'cards' || currentTab === 'logvotes' || currentTab === 'judgescores' || currentTab === 'ticker' || currentTab === 'import' || currentTab === 'visibility' || currentTab === 'naad') return;
       if (currentTab === 'export') renderExport(); else render();
     } catch (e) {}
   }
@@ -494,6 +513,8 @@ table.ex-table{width:100%;border-collapse:collapse;font-size:13.5px;}
       if (currentTab === 'registration') {
         document.getElementById('pane-registration').classList.add('active');
         loadRegistration();
+      } else if (currentTab === 'cards') {
+        document.getElementById('pane-cards').classList.add('active');
       } else if (currentTab === 'leaderboard') {
         document.getElementById('pane-leaderboard').classList.add('active');
       } else if (currentTab === 'naad') {
@@ -1196,6 +1217,152 @@ table.ex-table{width:100%;border-collapse:collapse;font-size:13.5px;}
     document.getElementById('lbDlAll').style.display = pages > 1 ? 'inline-block' : 'none';
   }
   document.getElementById('lbGo').addEventListener('click', lbGenerate);
+  // ---- Nominee cards: personal "you can climb" pictures + WhatsApp captions ----
+  let ncItems = [];
+  const ncPhotoCache = {};
+  function ncImg(src){ return new Promise(res => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = src; }); }
+  async function ncLoadPhotos(list, msg){
+    const need = list.map(n => exPhotoId(n.photoUrl)).filter(id => id && !(id in ncPhotoCache));
+    for (let i = 0; i < need.length; i += 10) {
+      const ids = need.slice(i, i + 10);
+      msg.textContent = 'Getting photos… ' + Math.min(i + 10, need.length) + ' of ' + need.length;
+      try {
+        const d = await api('getPhotos', { ids }); const ph = d.photos || {};
+        for (const id of ids) ncPhotoCache[id] = (ph[id] && ph[id].indexOf('base64,') !== -1) ? await ncImg(ph[id]) : null;
+      } catch (e) { ids.forEach(id => { ncPhotoCache[id] = null; }); }
+    }
+  }
+  function ncWrap(c, text, maxW){
+    const words = String(text).split(/\s+/), lines = []; let cur = '';
+    words.forEach(w => { const t = cur ? cur + ' ' + w : w; if (c.measureText(t).width > maxW && cur) { lines.push(cur); cur = w; } else cur = t; });
+    if (cur) lines.push(cur); return lines;
+  }
+  function ncOrdinal(n){ const s = ['th', 'st', 'nd', 'rd'], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); }
+  function ncPlural(n, w){ return n.toLocaleString('en-US') + ' ' + w + (n === 1 ? '' : 's'); }
+  // Builds the headline, message and caption from the real numbers only.
+  function ncMessage(ranked, i, target){
+    const n = ranked[i], v = n.votes || 0, r = i + 1, total = ranked.length;
+    const above = i > 0 ? ranked[i - 1] : null, gap = above ? (above.votes || 0) - v : 0;
+    const third = ranked[2], podGap = (r > 3 && third) ? (third.votes || 0) - v : 0;
+    const second = ranked[1], lead = (r === 1 && second) ? v - (second.votes || 0) : 0;
+    const need = Math.max(0, target - v);
+    let head, body;
+    if (r === 1) {
+      head = "YOU'RE LEADING!";
+      body = lead > 0 ? 'You are ' + ncPlural(lead, 'vote') + ' ahead of 2nd place. ' + (lead <= 25 ? "That lead is small, so don't let anyone catch you. " : '') + 'Keep your supporters voting and stay on top until the end.' : 'You are level with 2nd place. A few more votes put you clear.';
+    } else if (r <= 3) {
+      head = 'THE TOP SPOT IS WITHIN REACH';
+      body = gap === 0 ? 'You are level with ' + ncOrdinal(r - 1) + ' place. One more vote takes you ahead.' : 'Only ' + ncPlural(gap, 'vote') + ' separate you from ' + ncOrdinal(r - 1) + ' place. A few more supporters can move you up.';
+    } else if (podGap > 0 && podGap <= 60) {
+      head = 'THE PODIUM IS CLOSE';
+      body = r === 4 ? 'You are only ' + ncPlural(podGap, 'vote') + ' from the top 3. You can overtake 3rd place.' : 'You are only ' + ncPlural(podGap, 'vote') + ' from the top 3, and just ' + ncPlural(gap, 'vote') + ' from ' + ncOrdinal(r - 1) + ' place. You can overtake them.';
+    } else {
+      head = 'YOU CAN CLIMB';
+      body = gap === 0 ? 'You are level with ' + ncOrdinal(r - 1) + ' place. One more vote moves you up.' : 'You are ' + ncPlural(gap, 'vote') + ' from ' + ncOrdinal(r - 1) + ' place. Every vote moves you up, so rally your family, friends and classmates.';
+    }
+    if (r > 1 && need > 0) body += ' ' + ncPlural(need, 'vote') + ' to reach the ' + target + ' target.';
+    return { head, body, v, r, total, gap, lead, above, second };
+  }
+  function ncCaption(n, m, o){
+    const code = n.naloCode ? ' Your code: ' + n.naloCode + '.' : '';
+    let l = '🌟 *CADET TV PERSONALITY AWARDS 2026*\n\nHello ' + n.name + '! You are currently *' + ncOrdinal(m.r) + ' of ' + m.total + '* with *' + ncPlural(m.v, 'vote') + '*.\n\n' + m.body + '\n\n🗳️ ' + o.how + '.' + code;
+    if (o.link) l += '\n🔗 ' + o.link;
+    return l + '\n⏳ ' + o.ends + '. Share this with everyone who supports you!';
+  }
+  function ncDraw(n, m, o, photo){
+    const W = 1080, H = 1350, cv = document.createElement('canvas'); cv.width = W; cv.height = H; const c = cv.getContext('2d');
+    const F = 'Arial, Helvetica, sans-serif';
+    c.fillStyle = lbGrad(c, 0, 0, 0, H, ['#0e2a66', '#0a1b44', '#050b1f']); c.fillRect(0, 0, W, H);
+    const rg = c.createRadialGradient(W / 2, 430, 40, W / 2, 430, 560); rg.addColorStop(0, 'rgba(255,200,80,0.20)'); rg.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = rg; c.fillRect(0, 0, W, 900);
+    lbRoundRect(c, 24, 24, W - 48, H - 48, 40); c.lineWidth = 8; c.strokeStyle = lbGrad(c, 0, 0, 0, H, ['#ffe9a0', '#d9a21c', '#ffe9a0']); c.stroke();
+    c.textAlign = 'center'; c.textBaseline = 'alphabetic';
+    lbStar(c, W / 2, 74, 30, lbGrad(c, 0, 58, 0, 126, ['#fff0b0', '#e0a820']));
+    c.fillStyle = lbGrad(c, 0, 120, 0, 215, ['#ffe9a0', '#d9a21c']); lbFit(c, 'CADET TV', 800, 100, '900', F, 50); c.fillText('CADET TV', W / 2, 212);
+    c.fillStyle = '#e8ecf6'; lbFit(c, 'PERSONALITY AWARDS 2026', 820, 40, 'bold', F, 24); c.fillText('PERSONALITY AWARDS 2026', W / 2, 262);
+    // photo
+    const cx = W / 2, cy = 460, R = 155;
+    c.save(); c.shadowColor = 'rgba(255,200,60,0.55)'; c.shadowBlur = 40; c.beginPath(); c.arc(cx, cy, R + 12, 0, Math.PI * 2); c.fillStyle = '#d9a21c'; c.fill(); c.restore();
+    c.save(); c.beginPath(); c.arc(cx, cy, R, 0, Math.PI * 2); c.clip();
+    if (photo) { const s = Math.max(2 * R / photo.width, 2 * R / photo.height), dw = photo.width * s, dh = photo.height * s; c.drawImage(photo, cx - dw / 2, cy - R - (dh - 2 * R) * 0.12, dw, dh); }
+    else { c.fillStyle = '#16337a'; c.fillRect(cx - R, cy - R, 2 * R, 2 * R); c.fillStyle = '#ffe9a0'; c.font = '900 160px ' + F; c.textBaseline = 'middle'; c.fillText((n.name || '?').charAt(0).toUpperCase(), cx, cy + 6); c.textBaseline = 'alphabetic'; }
+    c.restore();
+    // rank badge
+    const bx = cx + 125, by = cy + 125; c.beginPath(); c.arc(bx, by, 62, 0, Math.PI * 2); c.fillStyle = lbGrad(c, 0, by - 62, 0, by + 62, ['#ffe9a0', '#d9a21c']); c.fill(); c.lineWidth = 6; c.strokeStyle = '#0a1b44'; c.stroke();
+    c.fillStyle = '#1b1405'; c.textBaseline = 'middle'; lbFit(c, '#' + m.r, 100, 50, '900', F, 26); c.fillText('#' + m.r, bx, by + 2); c.textBaseline = 'alphabetic';
+    // name
+    c.fillStyle = '#ffffff'; lbFit(c, n.name, 900, 56, '900', F, 30); c.fillText(n.name, W / 2, 692);
+    const sub = (n.naloCode ? n.naloCode + '  ·  ' : '') + m.v.toLocaleString('en-US') + (m.v === 1 ? ' vote' : ' votes') + '  ·  ' + ncOrdinal(m.r) + ' of ' + m.total;
+    c.fillStyle = '#f2c14a'; lbFit(c, sub, 900, 32, 'bold', F, 18); c.fillText(sub, W / 2, 740);
+    // headline + message
+    c.fillStyle = lbGrad(c, 0, 790, 0, 850, ['#ffe9a0', '#d9a21c']); lbFit(c, m.head, 920, 62, '900', F, 30); c.fillText(m.head, W / 2, 846);
+    c.fillStyle = '#e8ecf6'; c.font = '600 31px ' + F; const lines = ncWrap(c, m.body, 860).slice(0, 5); lines.forEach((ln, k) => c.fillText(ln, W / 2, 900 + k * 42));
+    // climb bar
+    const by2 = 1030, bw = 820, bx2 = (W - bw) / 2, bh = 38;
+    const topV = m.r === 1 ? (m.second ? (m.second.votes || 0) : 0) : (m.above ? (m.above.votes || 0) : 0);
+    const maxV = Math.max(m.v, topV, 1);
+    lbRoundRect(c, bx2, by2, bw, bh, 19); c.fillStyle = 'rgba(255,255,255,0.14)'; c.fill();
+    const fw = Math.max(bh, bw * (m.v / maxV)); lbRoundRect(c, bx2, by2, fw, bh, 19); c.fillStyle = lbGrad(c, bx2, 0, bx2 + bw, 0, ['#e6a800', '#ffe9a0']); c.fill();
+    c.font = 'bold 24px ' + F; c.textAlign = 'left'; c.fillStyle = '#ffffff'; c.fillText('YOU  ' + m.v.toLocaleString('en-US'), bx2, by2 - 14);
+    c.textAlign = 'right'; c.fillStyle = '#f2c14a';
+    if (m.r === 1) c.fillText(m.second ? 'LEAD +' + m.lead.toLocaleString('en-US') + ' OVER 2ND' : '', bx2 + bw, by2 - 14);
+    else c.fillText((m.gap > 0 ? '+' + m.gap.toLocaleString('en-US') + ' TO REACH ' : 'LEVEL WITH ') + '#' + (m.r - 1) + '  (' + topV.toLocaleString('en-US') + ')', bx2 + bw, by2 - 14);
+    c.textAlign = 'center';
+    // call to action
+    const cy2 = 1110, ch = 130; lbRoundRect(c, 56, cy2, W - 112, ch + 20, 22); c.fillStyle = 'rgba(8,20,52,0.95)'; c.fill(); c.lineWidth = 4; c.strokeStyle = '#d9a21c'; c.stroke();
+    c.fillStyle = '#ffffff'; const cta = 'VOTE NOW' + (n.naloCode ? '  ·  CODE ' + n.naloCode : ''); lbFit(c, cta, W - 170, 40, '900', F, 22); c.fillText(cta, W / 2, cy2 + 52);
+    c.fillStyle = '#dfe6f3'; lbFit(c, o.how, W - 170, 24, '600', F, 14); c.fillText(o.how, W / 2, cy2 + 84);
+    c.fillStyle = '#f2c14a'; lbFit(c, o.ends, W - 170, 26, '800', F, 14); c.fillText(o.ends, W / 2, cy2 + 118);
+    c.fillStyle = 'rgba(255,255,255,0.55)'; c.font = '600 20px ' + F; c.fillText('Standings as of ' + o.asOf, W / 2, 1310);
+    return cv;
+  }
+  function ncFile(n){ return 'CTVA-' + (n.naloCode || 'nominee') + '-' + String(n.name).replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '') + '.png'; }
+  async function ncGenerate(){
+    const out = document.getElementById('ncOut'), msg = document.getElementById('ncMsg'), zipBtn = document.getElementById('ncZip');
+    const who = document.getElementById('ncWho').value, target = Math.max(1, parseInt(document.getElementById('ncTargetN').value, 10) || 200), skip0 = document.getElementById('ncSkip0').checked;
+    const o = { how: document.getElementById('ncHow').value.trim(), ends: document.getElementById('ncEnds').value.trim(), link: document.getElementById('ncLink').value.trim(), asOf: new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) };
+    // Rank everyone first so positions and gaps are always true, then filter who gets a picture.
+    const ranked = allNominees.filter(n => n.status === 'approved').slice().sort((a, b) => (b.votes || 0) - (a.votes || 0) || String(a.name).localeCompare(String(b.name)));
+    out.innerHTML = ''; ncItems = []; zipBtn.style.display = 'none';
+    if (!ranked.length) { msg.className = 'log-status err'; msg.textContent = 'No approved nominees yet.'; return; }
+    let idx = ranked.map((n, i) => i).filter(i => !(skip0 && !(ranked[i].votes || 0)));
+    if (who === 'below3') idx = idx.filter(i => i >= 3);
+    if (who === 'under') idx = idx.filter(i => (ranked[i].votes || 0) < target);
+    if (!idx.length) { msg.className = 'log-status err'; msg.textContent = 'Nobody matches that choice.'; return; }
+    msg.className = 'log-status'; document.getElementById('ncGo').disabled = true;
+    try {
+      await ncLoadPhotos(idx.map(i => ranked[i]), msg);
+      idx.forEach(i => {
+        const n = ranked[i], m = ncMessage(ranked, i, target), pid = exPhotoId(n.photoUrl);
+        const cv = ncDraw(n, m, o, pid ? ncPhotoCache[pid] : null), name = ncFile(n), caption = ncCaption(n, m, o);
+        ncItems.push({ cv, name, caption });
+        const card = document.createElement('div'); card.style.cssText = 'margin:14px 0 26px;text-align:center;';
+        card.innerHTML = '<div style="font-size:13px;opacity:.75;margin-bottom:6px;">' + exEsc(n.name) + ' · position ' + m.r + ' of ' + m.total + '</div>';
+        cv.style.cssText = 'width:100%;max-width:420px;height:auto;border-radius:12px;display:block;margin:0 auto 10px;box-shadow:0 8px 24px rgba(0,0,0,.5);';
+        card.appendChild(cv);
+        const mk = (label, ghost, fn) => { const b = document.createElement('button'); b.className = 'ex-btn' + (ghost ? ' ghost' : ''); b.style.margin = '3px'; b.textContent = label; b.addEventListener('click', fn); card.appendChild(b); return b; };
+        mk('⬇ Picture', false, () => lbSave(cv, name));
+        if (navigator.canShare && navigator.share) mk('📤 Share picture + caption', true, async () => { try { const f = await lbCanvasToFile(cv, name); if (navigator.canShare({ files: [f] })) await navigator.share({ files: [f], text: caption, title: 'CTVA 2026' }); } catch (e) {} });
+        mk('💬 WhatsApp caption', true, () => window.open('https://wa.me/?text=' + encodeURIComponent(caption), '_blank'));
+        const cp = mk('📋 Copy caption', true, async () => { try { await navigator.clipboard.writeText(caption); cp.textContent = '✔ Copied'; setTimeout(() => { cp.textContent = '📋 Copy caption'; }, 1800); } catch (e) { prompt('Copy this caption:', caption); } });
+        out.appendChild(card);
+      });
+      msg.className = 'log-status ok'; msg.textContent = ncItems.length + ' picture' + (ncItems.length === 1 ? '' : 's') + ' ready, based on the votes saved right now (' + o.asOf + '). Remake them after each vote update.';
+      if (ncItems.length > 1) zipBtn.style.display = 'inline-block';
+    } catch (e) { msg.className = 'log-status err'; msg.textContent = 'Could not make the pictures: ' + e.message; }
+    document.getElementById('ncGo').disabled = false;
+  }
+  document.getElementById('ncGo').addEventListener('click', ncGenerate);
+  document.getElementById('ncZip').addEventListener('click', async () => {
+    if (typeof JSZip === 'undefined') { alert('ZIP tool failed to load — check your internet and refresh.'); return; }
+    const zip = new JSZip(); let txt = '';
+    for (const it of ncItems) {
+      const f = await lbCanvasToFile(it.cv, it.name); zip.file(it.name, f);
+      txt += '=== ' + it.name + ' ===\n' + it.caption + '\n\n';
+    }
+    zip.file('captions.txt', txt);
+    saveBlob(await zip.generateAsync({ type: 'blob' }), 'CTVA-2026-nominee-cards.zip');
+  });
+
   document.getElementById('lbDlAll').addEventListener('click', () => { lbCanvases.forEach((cv, i) => setTimeout(() => lbSave(cv, cv.dataset.name), i * 700)); });
 
   // ---- Log Votes tab ----
