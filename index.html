@@ -227,10 +227,12 @@ table.ex-table{width:100%;border-collapse:collapse;font-size:13.5px;}
       <p style="opacity:.75;font-size:13.5px;line-height:1.6;margin-bottom:12px;">Makes a personal <b>"you can climb"</b> picture for each nominee: their photo, current position, votes, exactly how many votes separate them from the next position (and from the top 3), and a short message asking them and their supporters to vote. Every number comes from the saved vote counts, so update the votes first (Import votes or Log Votes). Each picture also gets a ready WhatsApp caption.</p>
       <label class="lb-field" for="ncWho">Who</label>
       <select id="ncWho" class="lb-input"><option value="all">All approved nominees</option><option value="below3">Everyone outside the top 3</option><option value="under">Only nominees below the vote target</option></select>
+      <label class="lb-field" for="ncRankBy">Position counted</label>
+      <select id="ncRankBy" class="lb-input"><option value="cat">Within their own category (same as the website)</option><option value="all">Across the whole competition</option></select>
       <label class="lb-field" for="ncTargetN">Vote target</label>
       <input type="number" id="ncTargetN" class="lb-input" value="200" min="1">
       <label class="lb-field" for="ncHow">How to vote line (shown on the picture and caption)</label>
-      <input type="text" id="ncHow" class="lb-input" value="Vote on the CTVA website or with the Nalo / SmartCast code">
+      <input type="text" id="ncHow" class="lb-input" value="Dial *920*5# and enter your code to vote">
       <label class="lb-field" for="ncEnds">Voting line</label>
       <input type="text" id="ncEnds" class="lb-input" value="VOTING ENDS 31 DECEMBER 2026">
       <label class="lb-field" for="ncLink">Website link for the caption (optional)</label>
@@ -1290,9 +1292,10 @@ table.ex-table{width:100%;border-collapse:collapse;font-size:13.5px;}
     const bx = cx + 125, by = cy + 125; c.beginPath(); c.arc(bx, by, 62, 0, Math.PI * 2); c.fillStyle = lbGrad(c, 0, by - 62, 0, by + 62, ['#ffe9a0', '#d9a21c']); c.fill(); c.lineWidth = 6; c.strokeStyle = '#0a1b44'; c.stroke();
     c.fillStyle = '#1b1405'; c.textBaseline = 'middle'; lbFit(c, '#' + m.r, 100, 50, '900', F, 26); c.fillText('#' + m.r, bx, by + 2); c.textBaseline = 'alphabetic';
     // name
-    c.fillStyle = '#ffffff'; lbFit(c, n.name, 900, 56, '900', F, 30); c.fillText(n.name, W / 2, 692);
+    c.fillStyle = '#ffffff'; lbFit(c, n.name, 900, 56, '900', F, 30); c.fillText(n.name, W / 2, 680);
+    if (n.category) { c.fillStyle = '#c7d0e6'; lbFit(c, n.category, 900, 26, '600', F, 16); c.fillText(n.category, W / 2, 718); }
     const sub = (n.naloCode ? n.naloCode + '  ·  ' : '') + m.v.toLocaleString('en-US') + (m.v === 1 ? ' vote' : ' votes') + '  ·  ' + ncOrdinal(m.r) + ' of ' + m.total;
-    c.fillStyle = '#f2c14a'; lbFit(c, sub, 900, 32, 'bold', F, 18); c.fillText(sub, W / 2, 740);
+    c.fillStyle = '#f2c14a'; lbFit(c, sub, 900, 32, 'bold', F, 18); c.fillText(sub, W / 2, 762);
     // headline + message
     c.fillStyle = lbGrad(c, 0, 790, 0, 850, ['#ffe9a0', '#d9a21c']); lbFit(c, m.head, 920, 62, '900', F, 30); c.fillText(m.head, W / 2, 846);
     c.fillStyle = '#e8ecf6'; c.font = '600 31px ' + F; const lines = ncWrap(c, m.body, 860).slice(0, 5); lines.forEach((ln, k) => c.fillText(ln, W / 2, 900 + k * 42));
@@ -1322,6 +1325,7 @@ table.ex-table{width:100%;border-collapse:collapse;font-size:13.5px;}
     const o = { how: document.getElementById('ncHow').value.trim(), ends: document.getElementById('ncEnds').value.trim(), link: document.getElementById('ncLink').value.trim(), asOf: new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) };
     // Rank everyone first so positions and gaps are always true, then filter who gets a picture.
     const ranked = allNominees.filter(n => n.status === 'approved').slice().sort((a, b) => (b.votes || 0) - (a.votes || 0) || String(a.name).localeCompare(String(b.name)));
+    const byCat = document.getElementById('ncRankBy').value === 'cat';
     out.innerHTML = ''; ncItems = []; zipBtn.style.display = 'none';
     if (!ranked.length) { msg.className = 'log-status err'; msg.textContent = 'No approved nominees yet.'; return; }
     let idx = ranked.map((n, i) => i).filter(i => !(skip0 && !(ranked[i].votes || 0)));
@@ -1332,7 +1336,7 @@ table.ex-table{width:100%;border-collapse:collapse;font-size:13.5px;}
     try {
       await ncLoadPhotos(idx.map(i => ranked[i]), msg);
       idx.forEach(i => {
-        const n = ranked[i], m = ncMessage(ranked, i, target), pid = exPhotoId(n.photoUrl);
+        const n = ranked[i], grp = byCat ? ranked.filter(x => x.category === n.category) : ranked, m = ncMessage(grp, grp.indexOf(n), target), pid = exPhotoId(n.photoUrl);
         const cv = ncDraw(n, m, o, pid ? ncPhotoCache[pid] : null), name = ncFile(n), caption = ncCaption(n, m, o);
         ncItems.push({ cv, name, caption });
         const card = document.createElement('div'); card.style.cssText = 'margin:14px 0 26px;text-align:center;';
