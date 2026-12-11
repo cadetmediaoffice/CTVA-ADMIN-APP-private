@@ -46,6 +46,12 @@ h1{font-family:'Barlow Condensed',sans-serif;font-weight:800;font-size:clamp(22p
   font-size:14px;font-weight:700;letter-spacing:.5px;
 }
 .tab-btn.active{background:linear-gradient(45deg,#FFD700,#e6a800);color:#000;border-color:transparent;}
+.ex-btn.ghost{background:rgba(255,255,255,0.12);color:#fff;}
+.reg-pill{display:inline-block;margin:12px 0 0;padding:7px 14px;border-radius:20px;font-size:13px;font-weight:700;cursor:pointer;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.07);}
+.reg-pill.open{border-color:rgba(0,230,118,.5);color:#80ffb0;}
+.reg-pill.closed{border-color:rgba(255,82,82,.55);color:#ff9d9d;background:rgba(255,82,82,.1);}
+.lb-field{display:block;margin:10px 0 4px;font-size:12.5px;opacity:.75;}
+.lb-input{width:100%;background:rgba(0,0,0,0.3);border:1px solid rgba(255,255,255,0.2);color:#fff;padding:10px 12px;border-radius:10px;font-size:14px;font-family:inherit;}
 .pane{display:none;}
 .pane.active{display:block;}
 
@@ -130,6 +136,7 @@ table.ex-table{width:100%;border-collapse:collapse;font-size:13.5px;}
     <h1>CTVA 2026 Admin</h1>
     <p class="sub">Nominee approval, Nalo voting results &amp; judges' scores</p>
 
+    <div class="reg-pill" id="regPill" title="Open the Registration tab">Registration: checking…</div>
     <div class="alert-bar">
       <button class="ex-btn" id="alertBtn">🔔 Enable alerts</button>
       <button class="ex-btn ghost" id="alertInfoBtn">📲 Alerts when app is closed</button>
@@ -156,6 +163,8 @@ table.ex-table{width:100%;border-collapse:collapse;font-size:13.5px;}
       <button class="tab-btn" data-tab="import">Import votes</button>
       <button class="tab-btn" data-tab="visibility">Results visibility</button>
       <button class="tab-btn" data-tab="naad">NAAD link</button>
+      <button class="tab-btn" data-tab="registration">Registration</button>
+      <button class="tab-btn" data-tab="leaderboard">Leaderboard</button>
       <button class="tab-btn" data-tab="ticker">Ticker</button>
     </div>
 
@@ -200,6 +209,35 @@ table.ex-table{width:100%;border-collapse:collapse;font-size:13.5px;}
       </div>
       <div class="log-status" id="naadMsg"></div>
       <div id="naadList" style="margin-top:12px;"></div>
+    </div>
+
+    <div class="pane" id="pane-registration">
+      <p style="opacity:.75;font-size:13.5px;line-height:1.6;margin-bottom:12px;">Switch new registrations on or off. While it is <b>closed</b>, the registration page shows a "Registration is closed" notice instead of the form, and the server also refuses new entries even from an old or saved copy of the page. People who already registered are not affected and can still look up their voting code.</p>
+      <div id="regNow" style="background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.2);border-radius:10px;padding:12px 14px;margin-bottom:12px;font-size:15px;">Loading…</div>
+      <label style="display:block;padding:10px 12px;border:1px solid rgba(255,255,255,0.2);border-radius:10px;margin-bottom:8px;cursor:pointer;"><input type="radio" name="regMode" value="open"> <b>Registration open</b> <span style="opacity:.7;font-size:13px;">New students can register.</span></label>
+      <label style="display:block;padding:10px 12px;border:1px solid rgba(255,255,255,0.2);border-radius:10px;margin-bottom:12px;cursor:pointer;"><input type="radio" name="regMode" value="closed"> <b>Registration closed</b> <span style="opacity:.7;font-size:13px;">The form is hidden and nobody new can register.</span></label>
+      <label class="lb-field" for="regMsgText">Message shown to visitors while closed (optional)</label>
+      <textarea id="regMsgText" rows="3" class="lb-input" maxlength="300" placeholder="Registration is now closed. Thank you for your interest."></textarea>
+      <div style="margin-top:12px;"><button class="ex-btn" id="regSave">Save</button></div>
+      <div class="log-status" id="regMsg"></div>
+    </div>
+
+    <div class="pane" id="pane-leaderboard">
+      <p style="opacity:.75;font-size:13.5px;line-height:1.6;margin-bottom:12px;">Makes ready-to-share leaderboard pictures from the current vote counts: every approved nominee ranked from the highest votes to the lowest, in the CTVA templates. Make sure the votes are up to date first (Import votes or Log Votes tab).</p>
+      <label class="lb-field" for="lbStyle">Picture style</label>
+      <select id="lbStyle" class="lb-input"><option value="auto">Picture 1 blue "High Scores", the rest maroon "Standings"</option><option value="blue">All blue "High Scores"</option><option value="maroon">All maroon "Standings"</option></select>
+      <label class="lb-field" for="lbPer">Nominees per picture</label>
+      <input type="number" id="lbPer" class="lb-input" value="14" min="5" max="20">
+      <label style="display:block;margin:12px 0 4px;font-size:14px;cursor:pointer;"><input type="checkbox" id="lbSkip0" checked> Leave out nominees with 0 votes</label>
+      <label class="lb-field" for="lbEnds">Voting line</label>
+      <input type="text" id="lbEnds" class="lb-input" value="VOTING IS ONGOING — ENDS 31 DECEMBER 2026">
+      <label class="lb-field" for="lbNote">Note on picture 1 (blue style only, leave empty to hide)</label>
+      <input type="text" id="lbNote" class="lb-input" value="ADJUDICATORS' SCORES ARE PENDING AND WILL BE ADDED TO THE VOTE TOTALS">
+      <label class="lb-field" for="lbTarget">Bottom line</label>
+      <input type="text" id="lbTarget" class="lb-input" value="TARGET: 200+ VOTES FOR EVERY NOMINEE — KEEP VOTING!">
+      <div style="margin-top:14px;"><button class="ex-btn" id="lbGo">Make leaderboard pictures</button> <button class="ex-btn ghost" id="lbDlAll" style="display:none;">⬇ Download all</button></div>
+      <div class="log-status" id="lbMsg"></div>
+      <div id="lbOut"></div>
     </div>
 
     <div class="pane" id="pane-visibility">
@@ -300,6 +338,7 @@ table.ex-table{width:100%;border-collapse:collapse;font-size:13.5px;}
         loginView.style.display = 'none';
         dashView.style.display = 'block';
         loadAll();
+        loadRegistration();
       } else {
         loginErr.style.display = 'block';
       }
@@ -451,15 +490,13 @@ table.ex-table{width:100%;border-collapse:collapse;font-size:13.5px;}
       document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
       currentTab = btn.dataset.tab;
-      document.getElementById('pane-list').classList.remove('active');
-      document.getElementById('pane-logvotes').classList.remove('active');
-      document.getElementById('pane-judgescores').classList.remove('active');
-      document.getElementById('pane-export').classList.remove('active');
-      document.getElementById('pane-ticker').classList.remove('active');
-      document.getElementById('pane-import').classList.remove('active');
-      document.getElementById('pane-visibility').classList.remove('active');
-      document.getElementById('pane-naad').classList.remove('active');
-      if (currentTab === 'naad') {
+      document.querySelectorAll('.pane').forEach(p => p.classList.remove('active'));
+      if (currentTab === 'registration') {
+        document.getElementById('pane-registration').classList.add('active');
+        loadRegistration();
+      } else if (currentTab === 'leaderboard') {
+        document.getElementById('pane-leaderboard').classList.add('active');
+      } else if (currentTab === 'naad') {
         document.getElementById('pane-naad').classList.add('active');
         loadNaad();
       } else if (currentTab === 'visibility') {
@@ -978,6 +1015,188 @@ table.ex-table{width:100%;border-collapse:collapse;font-size:13.5px;}
       document.getElementById('visNow').innerHTML = visNowText(d.mode, d.visible);
     } catch (e) { msg.className = 'log-status err'; msg.textContent = 'Network error — try again.'; }
   });
+
+  // ---- Registration on/off tab ----
+  function regPillSet(open){
+    const p = document.getElementById('regPill');
+    if (!p) return;
+    p.className = 'reg-pill ' + (open ? 'open' : 'closed');
+    p.textContent = open ? '🟢 Registration is OPEN' : '🔴 Registration is CLOSED';
+  }
+  function regNowText(open){
+    return 'Right now: <b style="color:' + (open ? '#7CFC9A' : '#FFB3B3') + ';">' + (open ? 'registration is OPEN. New students can register.' : 'registration is CLOSED. The form is hidden and new entries are refused.') + '</b>';
+  }
+  async function loadRegistration(){
+    const box = document.getElementById('regNow');
+    try {
+      const d = await api('getRegistrationStatus');
+      if (d.status !== 'ok') { if (box) box.textContent = 'Could not load the setting. Add the registration changes to your Apps Script and deploy a new version first.'; return; }
+      regPillSet(d.open !== false);
+      if (box) box.innerHTML = regNowText(d.open !== false);
+      document.querySelectorAll('input[name="regMode"]').forEach(r => { r.checked = (r.value === (d.open !== false ? 'open' : 'closed')); });
+      document.getElementById('regMsgText').value = d.message || '';
+    } catch (e) { if (box) box.textContent = 'Network error. Try again.'; }
+  }
+  document.getElementById('regPill').addEventListener('click', () => document.querySelector('.tab-btn[data-tab="registration"]').click());
+  document.getElementById('regSave').addEventListener('click', async () => {
+    const sel = document.querySelector('input[name="regMode"]:checked'), msg = document.getElementById('regMsg');
+    if (!sel) { msg.className = 'log-status err'; msg.textContent = 'Choose Open or Closed first.'; return; }
+    const open = sel.value === 'open';
+    if (!open && !confirm('Close registration? New students will not be able to register until you open it again.')) return;
+    msg.className = 'log-status'; msg.textContent = 'Saving…';
+    try {
+      const d = await api('setRegistrationOpen', { open, message: document.getElementById('regMsgText').value });
+      if (d.status !== 'ok') { msg.className = 'log-status err'; msg.textContent = d.message || 'Could not save. Make sure the latest Apps Script is deployed as a new version.'; return; }
+      msg.className = 'log-status ok'; msg.textContent = open ? 'Registration is now OPEN.' : 'Registration is now CLOSED. The registration page updates within about a minute.';
+      regPillSet(d.open !== false);
+      document.getElementById('regNow').innerHTML = regNowText(d.open !== false);
+    } catch (e) { msg.className = 'log-status err'; msg.textContent = 'Network error. Try again.'; }
+  });
+
+  // ---- Leaderboard picture maker ----
+  // Ranks every approved nominee by votes (highest first) and draws shareable pictures in the two CTVA templates.
+  const LB_W = 1080;
+  function lbRoundRect(c, x, y, w, h, r){ c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); }
+  function lbGrad(c, x0, y0, x1, y1, stops){ const g = c.createLinearGradient(x0, y0, x1, y1); stops.forEach((s, i) => g.addColorStop(i / (stops.length - 1), s)); return g; }
+  function lbFit(c, text, maxW, size, weight, family, min){
+    let s = size; c.font = weight + ' ' + s + 'px ' + family;
+    while (c.measureText(text).width > maxW && s > (min || 16)) { s -= 1; c.font = weight + ' ' + s + 'px ' + family; }
+    return s;
+  }
+  function lbStar(c, cx, cy, r, fill){
+    c.beginPath();
+    for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, rad = i % 2 ? r * 0.42 : r; c.lineTo(cx + Math.cos(a) * rad, cy + Math.sin(a) * rad); }
+    c.closePath(); c.fillStyle = fill; c.fill();
+  }
+  function lbLaurel(c, cx, cy, dir, fill){
+    for (let i = 0; i < 7; i++) {
+      const x = cx + dir * i * 15, y = cy + i * -4 + (i * i) * 0.35, a = dir * (-0.9 + i * 0.12);
+      for (const side of [-1, 1]) {
+        c.save(); c.translate(x, y); c.rotate(a + side * 0.7); c.beginPath(); c.ellipse(0, side * 7, 5, 13, 0, 0, Math.PI * 2); c.fillStyle = fill; c.fill(); c.restore();
+      }
+    }
+  }
+  function lbVotesText(v){ return v.toLocaleString('en-US') + (v === 1 ? ' vote' : ' votes'); }
+  function lbLabel(n){ return n.name + (n.naloCode ? '  (' + n.naloCode + ')' : ''); }
+
+  function lbDrawMaroon(rows, startRank, o){
+    const n = rows.length, ROW = 66, STEP = 76, top = 470, H = top + n * STEP + 40 + 130;
+    const cv = document.createElement('canvas'); cv.width = LB_W; cv.height = H; const c = cv.getContext('2d');
+    c.fillStyle = lbGrad(c, 0, 0, 0, H, ['#5e101c', '#3f0b14', '#2a060c', '#1f0409']); c.fillRect(0, 0, LB_W, H);
+    const rg = c.createRadialGradient(LB_W / 2, 180, 20, LB_W / 2, 180, 620); rg.addColorStop(0, 'rgba(255,170,90,0.20)'); rg.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = rg; c.fillRect(0, 0, LB_W, 700);
+    const gold = lbGrad(c, 0, 90, 0, 250, ['#ffe2a8', '#e3a25a', '#a8672c']);
+    lbStar(c, LB_W / 2, 78, 42, lbGrad(c, 0, 36, 0, 120, ['#fff0c8', '#e3a25a', '#b87a38'])); lbLaurel(c, LB_W / 2 - 66, 98, -1, '#d19552'); lbLaurel(c, LB_W / 2 + 66, 98, 1, '#d19552');
+    c.textAlign = 'center'; c.textBaseline = 'alphabetic';
+    c.shadowColor = 'rgba(0,0,0,0.55)'; c.shadowBlur = 14; c.shadowOffsetY = 5;
+    c.fillStyle = lbGrad(c, 0, 140, 0, 250, ['#ffe2b0', '#e8a866', '#b47436']); lbFit(c, 'CADET TV', 860, 132, 'bold', 'Georgia, "Times New Roman", serif', 60); c.fillText('CADET TV', LB_W / 2, 250);
+    c.fillStyle = lbGrad(c, 0, 265, 0, 315, ['#e8b57c', '#c98a4c']); lbFit(c, 'PERSONALITY AWARDS 2026', 900, 60, 'bold', 'Georgia, "Times New Roman", serif', 30); c.fillText('PERSONALITY AWARDS 2026', LB_W / 2, 318);
+    c.shadowColor = 'transparent'; c.shadowBlur = 0; c.shadowOffsetY = 0;
+    // ribbon
+    const ry = 350, rh = 74; c.strokeStyle = lbGrad(c, 0, 0, LB_W, 0, ['rgba(232,168,102,0)', '#e8a866', '#e8a866', 'rgba(232,168,102,0)']); c.lineWidth = 4;
+    c.beginPath(); c.moveTo(0, ry + rh / 2); c.lineTo(LB_W, ry + rh / 2); c.stroke();
+    c.beginPath(); c.moveTo(170, ry); c.lineTo(910, ry); c.lineTo(940, ry + rh / 2); c.lineTo(910, ry + rh); c.lineTo(170, ry + rh); c.lineTo(140, ry + rh / 2); c.closePath();
+    c.fillStyle = '#4b0a15'; c.fill(); c.strokeStyle = '#e0a060'; c.lineWidth = 4; c.stroke();
+    const vs = rows.map(r => r.votes || 0), lo = Math.min.apply(null, vs), hi = Math.max.apply(null, vs);
+    const ribbon = '★ STANDINGS: ' + lo + ' – ' + hi + ' VOTES ★'; c.fillStyle = lbGrad(c, 0, ry, 0, ry + rh, ['#ffe2b0', '#e0a060']); lbFit(c, ribbon, 700, 40, 'bold', 'Arial, Helvetica, sans-serif', 22); c.fillText(ribbon, LB_W / 2, ry + rh / 2 + 14);
+    // rows
+    rows.forEach((r, i) => {
+      const y = top + i * STEP, x = 50, w = 980;
+      lbRoundRect(c, x, y, w, ROW, 16); c.fillStyle = lbGrad(c, 0, y, 0, y + ROW, ['#25252e', '#15151b']); c.fill();
+      c.lineWidth = 3; c.strokeStyle = lbGrad(c, 0, y, 0, y + ROW, ['#e8a76c', '#9a5a2a']); c.stroke();
+      lbRoundRect(c, x, y, 96, ROW, 16); c.fillStyle = lbGrad(c, 0, y, 0, y + ROW, ['#e9ac74', '#b46f3a']); c.fill();
+      c.fillStyle = '#3b1a0a'; c.textAlign = 'center'; lbFit(c, String(startRank + i), 76, 38, 'bold', 'Arial, Helvetica, sans-serif', 20); c.fillText(String(startRank + i), x + 48, y + ROW / 2 + 13);
+      const pw = 214, ph = 48, px = x + w - pw - 14, py = y + (ROW - ph) / 2;
+      lbRoundRect(c, px, py, pw, ph, 14); c.fillStyle = lbGrad(c, 0, py, 0, py + ph, ['#eeb27a', '#b9733d']); c.fill();
+      c.fillStyle = '#3b1a0a'; lbFit(c, lbVotesText(r.votes || 0), pw - 24, 31, 'bold', 'Arial, Helvetica, sans-serif', 16); c.fillText(lbVotesText(r.votes || 0), px + pw / 2, py + ph / 2 + 11);
+      c.textAlign = 'left'; c.fillStyle = '#ffffff'; const label = lbLabel(r); lbFit(c, label, px - (x + 120) - 20, 34, 'bold', 'Arial, Helvetica, sans-serif', 16); c.fillText(label, x + 120, y + ROW / 2 + 12);
+    });
+    // footer
+    const fy = top + n * STEP + 14; c.strokeStyle = lbGrad(c, 0, 0, LB_W, 0, ['rgba(232,168,102,0)', '#e8a866', 'rgba(232,168,102,0)']); c.lineWidth = 3; c.beginPath(); c.moveTo(40, fy); c.lineTo(LB_W - 40, fy); c.stroke();
+    c.textAlign = 'center'; c.fillStyle = '#e8b57c'; lbFit(c, o.ends, 960, 32, 'bold', 'Arial, Helvetica, sans-serif', 16); c.fillText(o.ends, LB_W / 2, fy + 52);
+    c.fillStyle = '#d6a26a'; lbFit(c, o.target, 960, 25, '600', 'Arial, Helvetica, sans-serif', 14); c.fillText(o.target, LB_W / 2, fy + 92);
+    return cv;
+  }
+
+  function lbDrawBlue(rows, startRank, o){
+    const n = rows.length, ROW = 70, STEP = 82, top = 520, bigNote = (startRank === 1 ? 1 : 0), noteOn = !!(o.note && startRank === 1), footH = 46 + (bigNote ? 46 : 0) + 38 + (noteOn ? 36 : 4) + 36, H = top + n * STEP + 20 + footH + 46;
+    const cv = document.createElement('canvas'); cv.width = LB_W; cv.height = H; const c = cv.getContext('2d');
+    c.fillStyle = lbGrad(c, 0, 0, 0, H, ['#0d2a63', '#08183c', '#040c22']); c.fillRect(0, 0, LB_W, H);
+    [[180, 0.10], [LB_W / 2, 0.14], [LB_W - 180, 0.10]].forEach(s => { const g = c.createLinearGradient(0, 0, 0, 700); g.addColorStop(0, 'rgba(180,215,255,' + s[1] + ')'); g.addColorStop(1, 'rgba(180,215,255,0)'); c.fillStyle = g; c.beginPath(); c.moveTo(s[0] - 20, 0); c.lineTo(s[0] + 20, 0); c.lineTo(s[0] + 260, 700); c.lineTo(s[0] - 260, 700); c.closePath(); c.fill(); });
+    // board
+    lbRoundRect(c, 26, 26, LB_W - 52, H - 52, 34); c.fillStyle = 'rgba(6,14,38,0.92)'; c.fill();
+    c.lineWidth = 8; c.strokeStyle = lbGrad(c, 0, 0, LB_W, H, ['#fff0a8', '#f5c542', '#9c6d12', '#f5c542', '#fff0a8']); c.stroke();
+    const gold = lbGrad(c, 0, 90, 0, 250, ['#fff2ae', '#f5c542', '#b07d12']);
+    lbStar(c, LB_W / 2, 92, 40, lbGrad(c, 0, 52, 0, 132, ['#fff6bf', '#f5c542', '#b27a12'])); lbLaurel(c, 150, 130, 1, '#e0a92c'); lbLaurel(c, LB_W - 150, 130, -1, '#e0a92c');
+    c.textAlign = 'center'; c.textBaseline = 'alphabetic'; c.shadowColor = 'rgba(0,0,0,0.6)'; c.shadowBlur = 14; c.shadowOffsetY = 5;
+    c.fillStyle = gold; lbFit(c, 'CADET TV', 860, 138, '900', '"Arial Black", Impact, Arial, sans-serif', 60); c.fillText('CADET TV', LB_W / 2, 262);
+    c.fillStyle = lbGrad(c, 0, 285, 0, 345, ['#ffffff', '#b9c4d6']); lbFit(c, 'PERSONALITY AWARDS 2026', 900, 62, '900', '"Arial Black", Impact, Arial, sans-serif', 30); c.fillText('PERSONALITY AWARDS 2026', LB_W / 2, 350);
+    c.shadowColor = 'transparent'; c.shadowBlur = 0; c.shadowOffsetY = 0;
+    // banner
+    const by = 380, bh = 80; lbRoundRect(c, 70, by, LB_W - 140, bh, 12); c.fillStyle = lbGrad(c, 0, by, 0, by + bh, ['#ffe48a', '#e3a82a', '#b27a12']); c.fill(); c.lineWidth = 3; c.strokeStyle = '#7a520a'; c.stroke();
+    const title = startRank === 1 ? 'HIGH SCORES LEADERBOARD' : 'HIGH SCORES · POSITIONS ' + startRank + '–' + (startRank + n - 1);
+    c.fillStyle = '#15233f'; lbFit(c, '★  ' + title + '  ★', LB_W - 220, 46, '900', 'Arial, Helvetica, sans-serif', 22); c.fillText('★  ' + title + '  ★', LB_W / 2, by + bh / 2 + 16);
+    // rows
+    rows.forEach((r, i) => {
+      const rank = startRank + i, y = top + i * STEP, x = 56, w = LB_W - 112, first = rank === 1;
+      lbRoundRect(c, x, y, w, ROW, 14);
+      c.fillStyle = first ? lbGrad(c, 0, y, 0, y + ROW, ['#fbe08a', '#d9a02a', '#a8720f']) : lbGrad(c, 0, y, 0, y + ROW, ['#16254a', '#0a132c']); c.fill();
+      c.lineWidth = first ? 4 : 3; c.strokeStyle = rank <= 3 ? lbGrad(c, 0, y, 0, y + ROW, ['#fff0a8', '#c8901c']) : 'rgba(215,165,50,0.65)'; c.stroke();
+      c.textAlign = 'center'; c.fillStyle = first ? '#2a1a02' : lbGrad(c, 0, y, 0, y + ROW, ['#ffe58a', '#d79a24']); lbFit(c, String(rank), 80, rank <= 3 ? 58 : 46, '900', 'Arial, Helvetica, sans-serif', 22); c.fillText(String(rank), x + 52, y + ROW / 2 + (rank <= 3 ? 20 : 16));
+      const pw = 236, ph = 54, px = x + w - pw - 12, py = y + (ROW - ph) / 2;
+      lbRoundRect(c, px, py, pw, ph, 16); c.fillStyle = lbGrad(c, 0, py, 0, py + ph, ['#ffd964', '#d9981c']); c.fill(); c.lineWidth = 2; c.strokeStyle = '#8a5d0b'; c.stroke();
+      c.fillStyle = '#1b1405'; lbFit(c, lbVotesText(r.votes || 0), pw - 24, 35, '900', 'Arial, Helvetica, sans-serif', 16); c.fillText(lbVotesText(r.votes || 0), px + pw / 2, py + ph / 2 + 12);
+      c.textAlign = 'left'; const maxW = px - (x + 112) - 18, nm = r.name, code = r.naloCode ? '  (' + r.naloCode + ')' : '';
+      let s = lbFit(c, nm + code, maxW, 38, '800', 'Arial, Helvetica, sans-serif', 16);
+      c.fillStyle = first ? '#1f1403' : '#f6e7b4'; c.font = '800 ' + s + 'px Arial, Helvetica, sans-serif'; c.fillText(nm, x + 112, y + ROW / 2 + 13);
+      const nw = c.measureText(nm).width; c.fillStyle = first ? '#4a3208' : '#d9b45a'; c.font = 'italic 700 ' + Math.round(s * 0.78) + 'px Arial, Helvetica, sans-serif'; c.fillText(code, x + 112 + nw, y + ROW / 2 + 13);
+    });
+    // footer box
+    const fy = top + n * STEP + 20; lbRoundRect(c, 56, fy, LB_W - 112, footH, 18); c.fillStyle = 'rgba(8,20,52,0.95)'; c.fill(); c.lineWidth = 4; c.strokeStyle = lbGrad(c, 0, fy, 0, fy + footH, ['#ffe58a', '#b27a12']); c.stroke();
+    c.textAlign = 'center'; let ty = fy + 46;
+    if (bigNote) { c.fillStyle = '#c9a24a'; lbFit(c, '1ST PLACE: LEADER   |   2ND PLACE: RUNNER-UP   |   3RD PLACE: THIRD', LB_W - 170, 25, '800', 'Arial, Helvetica, sans-serif', 14); c.fillText('1ST PLACE: LEADER   |   2ND PLACE: RUNNER-UP   |   3RD PLACE: THIRD', LB_W / 2, ty); ty += 46; }
+    c.fillStyle = '#ffffff'; lbFit(c, o.ends, LB_W - 170, 33, '800', 'Arial, Helvetica, sans-serif', 16); c.fillText(o.ends, LB_W / 2, ty); ty += 38;
+    if (noteOn) { c.fillStyle = '#dfe6f3'; lbFit(c, o.note, LB_W - 170, 22, '700', 'Arial, Helvetica, sans-serif', 12); c.fillText(o.note, LB_W / 2, ty); ty += 36; } else ty += 4;
+    c.fillStyle = '#f2c14a'; lbFit(c, o.target, LB_W - 170, 27, '800', 'Arial, Helvetica, sans-serif', 14); c.fillText(o.target, LB_W / 2, ty);
+    return cv;
+  }
+
+  function lbCanvasToFile(cv, name){ return new Promise(res => cv.toBlob(b => res(new File([b], name, { type: 'image/png' })), 'image/png')); }
+  async function lbSave(cv, name){
+    const f = await lbCanvasToFile(cv, name), a = document.createElement('a');
+    a.href = URL.createObjectURL(f); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  }
+  let lbCanvases = [];
+  function lbGenerate(){
+    const out = document.getElementById('lbOut'), msg = document.getElementById('lbMsg');
+    const skip0 = document.getElementById('lbSkip0').checked, per = Math.max(5, Math.min(20, parseInt(document.getElementById('lbPer').value, 10) || 13)), style = document.getElementById('lbStyle').value;
+    const o = { ends: document.getElementById('lbEnds').value.trim(), target: document.getElementById('lbTarget').value.trim(), note: document.getElementById('lbNote').value.trim() };
+    const ranked = allNominees.filter(n => n.status === 'approved' && (!skip0 || (n.votes || 0) > 0)).slice().sort((a, b) => (b.votes || 0) - (a.votes || 0) || String(a.name).localeCompare(String(b.name)));
+    out.innerHTML = ''; lbCanvases = [];
+    if (!ranked.length) { msg.className = 'log-status err'; msg.textContent = 'No approved nominees with votes yet. Import or log the votes first.'; document.getElementById('lbDlAll').style.display = 'none'; return; }
+    const pages = Math.ceil(ranked.length / per), size = Math.ceil(ranked.length / pages);   // spread evenly so the last picture is never nearly empty
+    for (let p = 0; p < pages; p++) {
+      const chunk = ranked.slice(p * size, (p + 1) * size), start = p * size + 1;
+      const useBlue = style === 'blue' || (style === 'auto' && p === 0);
+      const cv = useBlue ? lbDrawBlue(chunk, start, o) : lbDrawMaroon(chunk, start, o);
+      lbCanvases.push(cv);
+      const name = 'CTVA-leaderboard-' + (p + 1) + '-positions-' + start + '-' + (start + chunk.length - 1) + '.png';
+      const card = document.createElement('div'); card.style.cssText = 'margin:14px 0 22px;text-align:center;';
+      card.innerHTML = '<div style="font-size:13px;opacity:.75;margin-bottom:6px;">Picture ' + (p + 1) + ' of ' + pages + ' · positions ' + start + '–' + (start + chunk.length - 1) + '</div>';
+      cv.style.cssText = 'width:100%;max-width:520px;height:auto;border-radius:12px;display:block;margin:0 auto 10px;box-shadow:0 8px 24px rgba(0,0,0,.5);';
+      card.appendChild(cv);
+      const dl = document.createElement('button'); dl.className = 'ex-btn'; dl.textContent = '⬇ Download'; dl.addEventListener('click', () => lbSave(cv, name)); card.appendChild(dl);
+      if (navigator.canShare && navigator.share) {
+        const sh = document.createElement('button'); sh.className = 'ex-btn ghost'; sh.style.marginLeft = '8px'; sh.textContent = '📤 Share';
+        sh.addEventListener('click', async () => { try { const f = await lbCanvasToFile(cv, name); if (navigator.canShare({ files: [f] })) await navigator.share({ files: [f], title: 'CTVA 2026 leaderboard' }); } catch (e) {} });
+        card.appendChild(sh);
+      }
+      cv.dataset.name = name; out.appendChild(card);
+    }
+    msg.className = 'log-status ok'; msg.textContent = ranked.length + ' nominees ranked, ' + pages + ' picture' + (pages > 1 ? 's' : '') + ' ready. Tap Download under each one.';
+    document.getElementById('lbDlAll').style.display = pages > 1 ? 'inline-block' : 'none';
+  }
+  document.getElementById('lbGo').addEventListener('click', lbGenerate);
+  document.getElementById('lbDlAll').addEventListener('click', () => { lbCanvases.forEach((cv, i) => setTimeout(() => lbSave(cv, cv.dataset.name), i * 700)); });
 
   // ---- Log Votes tab ----
   function renderLogGroups(){
