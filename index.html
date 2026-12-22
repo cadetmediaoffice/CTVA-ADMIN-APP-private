@@ -416,9 +416,9 @@ table.ex-table{width:100%;border-collapse:collapse;font-size:13.5px;}
     document.getElementById('newToast').style.display = 'none';
     const b = document.querySelector('.tab-btn[data-tab="pending"]'); if (b) b.click();
   });
-  async function systemNotify(title, body){
+  async function systemNotify(title, body, tag){
     if (!('Notification' in window) || Notification.permission !== 'granted') return;
-    const opts = { body, icon: 'icon-192.png', badge: 'icon-192.png', tag: 'ctva-new', renotify: true, vibrate: [200, 100, 200], data: { url: './' } };
+    const opts = { body, icon: 'icon-192.png', badge: 'icon-192.png', tag: tag || 'ctva-new', renotify: true, vibrate: [200, 100, 200], data: { url: './' } };
     try {
       const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration();
       if (reg) { await reg.showNotification(title, opts); return; }
@@ -436,11 +436,31 @@ table.ex-table{width:100%;border-collapse:collapse;font-size:13.5px;}
       flashTimer = setInterval(() => { on = !on; document.title = on ? '🔔 ' + title : baseTitle; if (!document.hidden) { clearInterval(flashTimer); flashTimer = null; updateBadge(); } }, 1000);
     }
   }
+  // New votes: compare each nominee's total with the last one seen on this device.
+  const VOTES_KEY = 'ctvaSeenVotes';
+  function checkVotes(list){
+    let last = null;
+    try { last = JSON.parse(localStorage.getItem(VOTES_KEY)); } catch (e) {}
+    const now = Object.assign({}, last), up = [];
+    list.forEach(n => {
+      const v = Number(n.votes) || 0;
+      if (last && n.ref in last && v > last[n.ref]) up.push({ name: n.name, added: v - last[n.ref], total: v });
+      now[n.ref] = v;
+    });
+    try { localStorage.setItem(VOTES_KEY, JSON.stringify(now)); } catch (e) {}
+    if (!up.length) return;
+    const added = up.reduce((a, x) => a + x.added, 0);
+    const title = added + (added === 1 ? ' new vote' : ' new votes');
+    const body = up.slice(0, 3).map(x => x.name + ' +' + x.added + ' (total ' + x.total + ')').join(', ') + (up.length > 3 ? ' and ' + (up.length - 3) + ' more' : '');
+    showToast('🗳️ ' + title + ': ' + body);
+    if (localStorage.getItem(ALERT_KEY) !== 'off') { beep(); systemNotify(title, body, 'ctva-vote'); }
+  }
   // Compare a fresh list with what has been seen; alert on anything new and pending.
   function processList(list){
     const fresh = list.filter(n => n.status === 'pending' && !seen.has(n.ref));
     list.forEach(n => seen.add(n.ref));
     saveSeen();
+    checkVotes(list);
     if (firstRun) { firstRun = false; }          // very first visit on this device: just remember, don't ring
     else if (fresh.length) notifyNew(fresh);
     updateBadge();
@@ -469,7 +489,7 @@ table.ex-table{width:100%;border-collapse:collapse;font-size:13.5px;}
   function paintAlertState(){
     if (!('Notification' in window)) { alertState.textContent = 'This browser cannot show notifications.'; alertBtn.style.display = 'none'; return; }
     const p = Notification.permission, off = localStorage.getItem(ALERT_KEY) === 'off';
-    if (p === 'granted' && !off) { alertBtn.textContent = '🔔 Alerts ON — tap to mute'; alertState.textContent = 'You will be alerted when a new registration arrives (while this app is open).'; }
+    if (p === 'granted' && !off) { alertBtn.textContent = '🔔 Alerts ON — tap to mute'; alertState.textContent = 'You will be alerted about new registrations and votes (while this app is open).'; }
     else if (p === 'granted' && off) { alertBtn.textContent = '🔕 Alerts muted — tap to turn on'; alertState.textContent = ''; }
     else if (p === 'denied') { alertBtn.textContent = '🔕 Alerts blocked'; alertState.textContent = 'Notifications are blocked. Allow them for this site in your browser/phone settings, then reload.'; }
     else { alertBtn.textContent = '🔔 Enable alerts'; alertState.textContent = ''; }
