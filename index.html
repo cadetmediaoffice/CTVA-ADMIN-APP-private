@@ -163,7 +163,7 @@ table.ex-table{width:100%;border-collapse:collapse;font-size:13.5px;}
       <button class="tab-btn" data-tab="import">Import votes</button>
       <button class="tab-btn" data-tab="visibility">Results visibility</button>
       <button class="tab-btn" data-tab="naad">NAAD link</button>
-      <button class="tab-btn" data-tab="registration">Registration</button>
+      <button class="tab-btn" data-tab="registration">Registration &amp; website</button>
       <button class="tab-btn" data-tab="leaderboard">Leaderboard</button>
       <button class="tab-btn" data-tab="cards">Nominee cards</button>
       <button class="tab-btn" data-tab="ticker">Ticker</button>
@@ -1095,6 +1095,28 @@ table.ex-table{width:100%;border-collapse:collapse;font-size:13.5px;}
       document.getElementById('regNow').innerHTML = regNowText(d.open !== false);
     } catch (e) { msg.className = 'log-status err'; msg.textContent = 'Network error. Try again.'; }
   });
+
+  // ---- Website on/off (inside the Registration tab) ----
+  (function(){
+    const box = document.createElement('div');
+    box.style.cssText = 'margin-top:24px;padding:14px;border:2px solid #FFD700;border-radius:10px;';
+    box.innerHTML = '<b>Public website</b><p id="siteNow">Checking…</p><button type="button" id="siteOff">Take website offline</button> <button type="button" id="siteOn">Publish (go live)</button>';
+    document.getElementById('regMsg').parentElement.appendChild(box);
+    const now = box.querySelector('#siteNow');
+    const say = open => now.textContent = open ? '🟢 The website is LIVE.' : '🔴 The website is OFFLINE to the public. You can still view it in this browser.';
+    async function set(open){
+      if (!confirm(open ? 'Publish the website to everyone?' : 'Hide the website from the public?')) return;
+      try {
+        if (!open) localStorage.setItem('ctva_preview', '1');
+        const d = await api('setSiteOpen', { open });
+        if (d.status !== 'ok') { now.textContent = d.message || 'Could not save.'; return; }
+        say(d.open);
+      } catch (e) { now.textContent = 'Could not save. Check that the new Apps Script version is deployed.'; }
+    }
+    box.querySelector('#siteOff').onclick = () => set(false);
+    box.querySelector('#siteOn').onclick = () => set(true);
+    api('getSiteStatus').then(d => d.status === 'ok' ? say(d.open) : now.textContent = 'Add the script changes and deploy first.').catch(() => now.textContent = 'Could not check.');
+  })();
 
   // ---- Leaderboard picture maker ----
   // Ranks every approved nominee by votes (highest first) and draws shareable pictures in the two CTVA templates.
