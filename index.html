@@ -1134,7 +1134,7 @@ table.ex-table{width:100%;border-collapse:collapse;font-size:13.5px;}
     box.querySelector('#jOff').onclick = () => set(false);
     box.querySelector('#jView').onclick = () => {
       sessionStorage.setItem('ctva_pw', password);
-      window.open('ctva-vote-results.html?private=1', '_blank');
+      window.open('https://cadetmediaoffice.github.io/CTVA/ctva-vote-results.html?private=1', '_blank');
       sessionStorage.removeItem('ctva_pw');
     };
     set();
