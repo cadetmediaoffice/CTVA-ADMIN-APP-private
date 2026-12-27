@@ -302,6 +302,13 @@ table.ex-table{width:100%;border-collapse:collapse;font-size:13.5px;}
     </div>
 
     <div class="pane" id="pane-judgescores">
+      <div style="border:2px solid #FFD700;border-radius:10px;padding:14px;margin-bottom:16px;">
+        <b>Enter all scores at once</b>
+        <p>Type the scores in the boxes below, or paste a list here, one per line: voting code or full name, then the score. Example: CTPA12, 60</p>
+        <textarea id="bulkScores" rows="6" style="width:100%;box-sizing:border-box;"></textarea>
+        <p><button type="button" id="bulkFill">1. Fill the boxes from my list</button> <button type="button" id="bulkSave">2. Submit all scores</button></p>
+        <div id="bulkStatus" role="status" style="font-weight:700;white-space:pre-line;"></div>
+      </div>
       <div id="judgeGroups"></div>
       <div class="log-status" id="judgeStatus"></div>
     </div>
@@ -1584,6 +1591,56 @@ table.ex-table{width:100%;border-collapse:collapse;font-size:13.5px;}
       btn.textContent = 'Save';
     }
   }
+
+  // ---- Enter all judges' scores at once ----
+  (function(){
+    const status = document.getElementById('bulkStatus'), saveBtn = document.getElementById('bulkSave');
+    const say = (text, ok) => { status.textContent = text; status.style.color = ok ? '#0a7a3d' : '#c0102a'; };
+    const key = t => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    const approved = () => allNominees.filter(n => n.status === 'approved');
+
+    document.getElementById('bulkFill').onclick = () => {
+      const bad = []; let filled = 0;
+      document.getElementById('bulkScores').value.split('\n').filter(l => l.trim()).forEach(line => {
+        const m = line.trim().match(/^(.*?)[\s,;:=\t-]+(\d+(?:\.\d+)?)\s*(?:\/\s*70)?$/);
+        const who = m && key(m[1]);
+        const hits = m ? approved().filter(n => key(n.naloCode) === who || key(n.name) === who) : [];
+        const box = hits.length === 1 && document.getElementById('score-' + hits[0].ref);
+        if (!box || Number(m[2]) > 70) { bad.push(line.trim()); return; }
+        box.value = m[2]; filled++;
+      });
+      say('Filled ' + filled + ' box(es). Check them, then press Submit all scores.' + (bad.length ? '\nNOT matched or invalid:\n' + bad.join('\n') : ''), !bad.length);
+    };
+
+    saveBtn.onclick = async () => {
+      const changes = [], invalid = [];
+      approved().forEach(n => {
+        const box = document.getElementById('score-' + n.ref);
+        if (!box || box.value === '') return;
+        const score = Number(box.value);
+        if (isNaN(score) || score < 0 || score > 70) invalid.push(n.name);
+        else if (n.judgeScore === null || n.judgeScore === undefined || Number(n.judgeScore) !== score) changes.push({ n, score });
+      });
+      if (invalid.length) { say('Nothing saved. Scores must be 0 to 70. Check: ' + invalid.join(', '), false); return; }
+      if (!changes.length) { say('No new or changed scores to save.', false); return; }
+      if (!confirm('Save ' + changes.length + ' score(s)?')) return;
+      saveBtn.disabled = true;
+      const failed = [];
+      for (let i = 0; i < changes.length; i++) {
+        const c = changes[i];
+        say('Saving ' + (i + 1) + ' of ' + changes.length + '\u2026 do not close this page.', true);
+        try {
+          const d = await api('setJudgeScore', { ref: c.n.ref, score: c.score });
+          if (d.status === 'ok') c.n.judgeScore = c.score; else failed.push(c);
+        } catch (e) { failed.push(c); }
+      }
+      saveBtn.disabled = false;
+      renderJudgeGroups();
+      failed.forEach(c => { const box = document.getElementById('score-' + c.n.ref); if (box) box.value = c.score; });
+      say(failed.length ? '\u274c Saved ' + (changes.length - failed.length) + '. Failed: ' + failed.map(c => c.n.name).join(', ') + '. Press Submit again.'
+        : '\u2705 Success! ' + changes.length + ' score(s) saved.', !failed.length);
+    };
+  })();
 
   // Installable app + notification support.
   if ('serviceWorker' in navigator) { window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => {}); }); }
