@@ -1096,48 +1096,53 @@ table.ex-table{width:100%;border-collapse:collapse;font-size:13.5px;}
     } catch (e) { msg.className = 'log-status err'; msg.textContent = 'Network error. Try again.'; }
   });
 
-  // ---- Website on/off (inside the Registration tab) ----
+  // ---- Website on/off and judges' scores, with clear status lights ----
   (function(){
-    const box = document.createElement('div');
-    box.style.cssText = 'margin-top:24px;padding:14px;border:2px solid #FFD700;border-radius:10px;';
-    box.innerHTML = '<b>Public website</b><p id="siteNow">Checking…</p><button type="button" id="siteOff">Take website offline</button> <button type="button" id="siteOn">Publish (go live)</button>';
-    document.getElementById('regMsg').parentElement.appendChild(box);
-    const now = box.querySelector('#siteNow');
-    const say = open => now.textContent = open ? '🟢 The website is LIVE.' : '🔴 The website is OFFLINE to the public. You can still view it in this browser.';
-    async function set(open){
-      if (!confirm(open ? 'Publish the website to everyone?' : 'Hide the website from the public?')) return;
-      try {
-        if (!open) localStorage.setItem('ctva_preview', '1');
-        const d = await api('setSiteOpen', { open });
-        if (d.status !== 'ok') { now.textContent = d.message || 'Could not save.'; return; }
-        say(d.open);
-      } catch (e) { now.textContent = 'Could not save. Check that the new Apps Script version is deployed.'; }
+    function panel(cfg){
+      const box = document.createElement('div');
+      box.style.cssText = 'margin-top:24px;padding:14px;border:2px solid #FFD700;border-radius:10px;';
+      box.innerHTML = '<b>' + cfg.title + '</b><div class="lamp" role="status"></div><p class="msg" style="min-height:1.4em;font-weight:700"></p>';
+      document.getElementById('regMsg').parentElement.appendChild(box);
+      const lamp = box.querySelector('.lamp'), msg = box.querySelector('.msg');
+      const light = (colour, text) => { lamp.textContent = text; lamp.style.cssText = 'margin:10px 0;padding:12px;border-radius:8px;color:#fff;font-weight:800;text-align:center;background:' + colour; };
+      const say = (text, ok) => { msg.textContent = text; msg.style.color = ok ? '#0a7a3d' : '#c0102a'; };
+      const state = on => on ? light('#0a7a3d', '\ud83d\udfe2 ' + cfg.on) : light('#c0102a', '\ud83d\udd34 ' + cfg.off);
+      async function run(value){
+        const saving = value !== undefined;
+        if (saving && !confirm(value ? cfg.askOn : cfg.askOff)) { say('Cancelled. Nothing changed.', false); return; }
+        say(saving ? 'Saving\u2026 please wait' : '', true);
+        light('#666', 'Checking\u2026');
+        try {
+          const d = await api(cfg.action(saving), saving ? { [cfg.send]: value } : {});
+          if (d.status !== 'ok' || typeof d[cfg.read] !== 'boolean') {
+            light('#666', '\u26aa Status unknown');
+            say('\u274c Failed: ' + (d.message || 'no proper answer') + '. Check that the new Apps Script version is deployed.', false);
+            return;
+          }
+          state(d[cfg.read]);
+          if (saving) say(d[cfg.read] === value ? '\u2705 Success! Saved.' : '\u274c The change did not save.', d[cfg.read] === value);
+        } catch (e) {
+          light('#666', '\u26aa Status unknown');
+          say('\u274c Failed: could not reach the server. Check your internet and try again.', false);
+        }
+      }
+      const button = (label, fn) => { const x = document.createElement('button'); x.type = 'button'; x.textContent = label; x.style.cssText = 'margin:4px;padding:10px 14px;'; x.onclick = fn; box.appendChild(x); };
+      cfg.extra && button(cfg.extra[0], () => { cfg.extra[1](); say('Private view opened in a new tab.', true); });
+      button(cfg.onLabel, () => run(true));
+      button(cfg.offLabel, () => run(false));
+      run();
     }
-    box.querySelector('#siteOff').onclick = () => set(false);
-    box.querySelector('#siteOn').onclick = () => set(true);
-    api('getSiteStatus').then(d => d.status === 'ok' ? say(d.open) : now.textContent = 'Add the script changes and deploy first.').catch(() => now.textContent = 'Could not check.');
-  })();
-
-  // ---- Judges' scores: private until published ----
-  (function(){
-    const box = document.createElement('div');
-    box.style.cssText = 'margin-top:24px;padding:14px;border:2px solid #FFD700;border-radius:10px;';
-    box.innerHTML = '<b>Judges\u2019 scores on the public website</b><p id="jNow">Checking\u2026</p><button type="button" id="jView">View privately</button> <button type="button" id="jOn">Publish scores</button> <button type="button" id="jOff">Hide scores</button>';
-    document.getElementById('regMsg').parentElement.appendChild(box);
-    const now = box.querySelector('#jNow');
-    const show = d => now.textContent = d.status !== 'ok' ? 'Add the script changes and deploy first.' : d.live ? '\ud83d\udfe2 Everyone can see the scores.' : '\ud83d\udd12 Only you can see the scores.';
-    async function set(live){
-      if (live !== undefined && !confirm(live ? 'Publish judges\u2019 scores to everyone?' : 'Hide judges\u2019 scores from the public?')) return;
-      try { show(await api('judgesLive', live === undefined ? {} : { live })); } catch (e) { now.textContent = 'Could not connect. Try again.'; }
-    }
-    box.querySelector('#jOn').onclick = () => set(true);
-    box.querySelector('#jOff').onclick = () => set(false);
-    box.querySelector('#jView').onclick = () => {
-      sessionStorage.setItem('ctva_pw', password);
-      window.open('https://cadetmediaoffice.github.io/CTVA/ctva-vote-results.html?private=1', '_blank');
-      sessionStorage.removeItem('ctva_pw');
-    };
-    set();
+    panel({ title: 'Public website', on: 'LIVE: everyone can see the website', off: 'OFFLINE: the public cannot see the website',
+      onLabel: 'Publish (go live)', offLabel: 'Take website offline', askOn: 'Publish the website to everyone?', askOff: 'Hide the website from the public?',
+      action: saving => { if (saving) localStorage.setItem('ctva_preview', '1'); return saving ? 'setSiteOpen' : 'getSiteStatus'; }, send: 'open', read: 'open' });
+    panel({ title: 'Judges\u2019 scores', on: 'PUBLIC: everyone can see the scores', off: 'PRIVATE: only you can see the scores',
+      onLabel: 'Publish scores', offLabel: 'Hide scores', askOn: 'Publish judges\u2019 scores to everyone?', askOff: 'Hide judges\u2019 scores from the public?',
+      action: () => 'judgesLive', send: 'live', read: 'live',
+      extra: ['View privately', () => {
+        sessionStorage.setItem('ctva_pw', password);
+        window.open('https://cadetmediaoffice.github.io/CTVA/ctva-vote-results.html?private=1', '_blank');
+        sessionStorage.removeItem('ctva_pw');
+      }] });
   })();
 
   // ---- Leaderboard picture maker ----
