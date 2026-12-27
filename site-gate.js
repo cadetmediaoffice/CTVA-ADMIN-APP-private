@@ -25,3 +25,25 @@
   }
   check(); setInterval(check, 60000);
 })();
+
+// Private view of judges' scores: only in the tab opened from the admin page.
+(function () {
+  var pw = null;
+  try { pw = sessionStorage.getItem('ctva_pw'); } catch (e) {}
+  if (!pw) return;
+  var real = window.fetch;
+  window.fetch = function (url, opts) {
+    try {
+      var b = JSON.parse(opts.body);
+      if (b.action === 'getRecords' || b.action === 'getMyResult') {
+        b.password = pw;
+        opts = Object.assign({}, opts, { body: JSON.stringify(b) });
+      }
+    } catch (e) {}
+    return real.call(window, url, opts);
+  };
+  var bar = document.createElement('div');
+  bar.textContent = 'PRIVATE VIEW: you can see judges’ scores. Close this tab when done.';
+  bar.style.cssText = 'position:fixed;left:0;right:0;top:0;z-index:2147483646;background:#0a7a3d;color:#fff;text-align:center;padding:6px;font:700 12px Arial,sans-serif;';
+  document.documentElement.appendChild(bar);
+})();

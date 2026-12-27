@@ -1118,6 +1118,28 @@ table.ex-table{width:100%;border-collapse:collapse;font-size:13.5px;}
     api('getSiteStatus').then(d => d.status === 'ok' ? say(d.open) : now.textContent = 'Add the script changes and deploy first.').catch(() => now.textContent = 'Could not check.');
   })();
 
+  // ---- Judges' scores: private until published ----
+  (function(){
+    const box = document.createElement('div');
+    box.style.cssText = 'margin-top:24px;padding:14px;border:2px solid #FFD700;border-radius:10px;';
+    box.innerHTML = '<b>Judges\u2019 scores on the public website</b><p id="jNow">Checking\u2026</p><button type="button" id="jView">View privately</button> <button type="button" id="jOn">Publish scores</button> <button type="button" id="jOff">Hide scores</button>';
+    document.getElementById('regMsg').parentElement.appendChild(box);
+    const now = box.querySelector('#jNow');
+    const show = d => now.textContent = d.status !== 'ok' ? 'Add the script changes and deploy first.' : d.live ? '\ud83d\udfe2 Everyone can see the scores.' : '\ud83d\udd12 Only you can see the scores.';
+    async function set(live){
+      if (live !== undefined && !confirm(live ? 'Publish judges\u2019 scores to everyone?' : 'Hide judges\u2019 scores from the public?')) return;
+      try { show(await api('judgesLive', live === undefined ? {} : { live })); } catch (e) { now.textContent = 'Could not connect. Try again.'; }
+    }
+    box.querySelector('#jOn').onclick = () => set(true);
+    box.querySelector('#jOff').onclick = () => set(false);
+    box.querySelector('#jView').onclick = () => {
+      sessionStorage.setItem('ctva_pw', password);
+      window.open('ctva-vote-results.html?private=1', '_blank');
+      sessionStorage.removeItem('ctva_pw');
+    };
+    set();
+  })();
+
   // ---- Leaderboard picture maker ----
   // Ranks every approved nominee by votes (highest first) and draws shareable pictures in the two CTVA templates.
   const LB_W = 1080;
