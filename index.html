@@ -303,11 +303,14 @@ table.ex-table{width:100%;border-collapse:collapse;font-size:13.5px;}
 
     <div class="pane" id="pane-judgescores">
       <div style="border:2px solid #FFD700;border-radius:10px;padding:14px;margin-bottom:16px;">
-        <b>Enter all scores at once</b>
-        <p>Type the scores in the boxes below, or paste a list here, one per line: voting code or full name, then the score. Example: CTPA12, 60</p>
-        <textarea id="bulkScores" rows="6" style="width:100%;box-sizing:border-box;"></textarea>
-        <p><button type="button" id="bulkFill">1. Fill the boxes from my list</button> <button type="button" id="bulkSave">2. Submit all scores</button></p>
-        <div id="bulkStatus" role="status" style="font-weight:700;white-space:pre-line;"></div>
+        <b>Upload the judges' results</b>
+        <p style="opacity:.8;font-size:13.5px;line-height:1.6;margin:6px 0 10px;">Choose a <b>PDF, Word (.docx), Excel or text</b> file. Each nominee needs their voting code or full name, a score out of 70 and, if there is one, the judges' comment. For example: <i>CTPA12, Score: 60, Comment: Clear and confident delivery.</i> A table with columns for code, name, score and comment also works.</p>
+        <input type="file" id="bulkFile" accept=".pdf,.docx,.doc,.xlsx,.xls,.csv,.tsv,.txt" style="color:#fff;font-size:13px;max-width:100%;">
+        <p style="opacity:.8;font-size:13px;margin:12px 0 4px;">Or paste the text here:</p>
+        <textarea id="bulkScores" rows="6" class="lb-input"></textarea>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin:10px 0;"><button type="button" class="ex-btn ghost" id="bulkFill">Read pasted text</button> <button type="button" class="ex-btn" id="bulkSave">Submit scores &amp; comments</button></div>
+        <div id="bulkStatus" role="status" style="font-weight:700;white-space:pre-line;font-size:13.5px;line-height:1.6;"></div>
+        <div id="bulkPreview" style="overflow-x:auto;"></div>
       </div>
       <div id="judgeGroups"></div>
       <div class="log-status" id="judgeStatus"></div>
@@ -1525,6 +1528,9 @@ table.ex-table{width:100%;border-collapse:collapse;font-size:13.5px;}
   // ---- Judges' Scores tab ----
   function renderJudgeGroups(){
     const groupsEl = document.getElementById('judgeGroups');
+    // Keep anything filled in but not yet submitted when the list is redrawn.
+    const drafts = {};
+    groupsEl.querySelectorAll('.score-input, .remarks-input').forEach(el => { if (el.value !== el.defaultValue) drafts[el.id] = el.value; });
     groupsEl.innerHTML = '';
     const approved = allNominees.filter(n => n.status === 'approved');
     if (approved.length === 0) {
@@ -1549,6 +1555,8 @@ table.ex-table{width:100%;border-collapse:collapse;font-size:13.5px;}
       `).join('');
       groupsEl.appendChild(group);
     });
+
+    Object.keys(drafts).forEach(id => { const el = document.getElementById(id); if (el) el.value = drafts[id]; });
 
     groupsEl.querySelectorAll('.save-score-btn').forEach(btn => {
       btn.addEventListener('click', () => saveJudgeScore(btn));
@@ -1576,6 +1584,8 @@ table.ex-table{width:100%;border-collapse:collapse;font-size:13.5px;}
       if (data.status === 'ok') {
         const nom = allNominees.find(n => n.ref === ref);
         if (nom) { nom.judgeScore = score; nom.judgeRemarks = remarks; }
+        input.defaultValue = input.value;
+        const rem = document.getElementById('rem-' + ref); if (rem) rem.defaultValue = rem.value;
         judgeStatus.className = 'log-status ok';
         judgeStatus.textContent = `Saved score for ${nom ? nom.name : ref}.`;
         renderJudgeGroups();
@@ -1592,53 +1602,248 @@ table.ex-table{width:100%;border-collapse:collapse;font-size:13.5px;}
     }
   }
 
-  // ---- Enter all judges' scores at once ----
+  // ---- Upload the judges' results (PDF / Word / Excel / text) ----
+  // Reads text into { matched nominee -> score + comment }. Anything unclear is reported, never guessed.
+  function jsNorm(t){ return String(t || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); }
+  function jsParse(text, nominees){
+    const people = nominees.map(n => ({
+      n,
+      name: jsNorm(n.name).split(' ').filter(Boolean),
+      code: String(n.naloCode || '').replace(/\s+/g, '').toUpperCase()
+    }));
+    const cats = CATEGORIES.map(jsNorm);
+    const esc = x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const codeRe = code => { const m = code.match(/^([A-Z]+)0*(\d+)$/); return new RegExp('\\b' + (m ? m[1] + '[ \\-]?0*' + m[2] : esc(code)) + '\\b', 'i'); };
+
+    // Which nominee (if any) does this line start?
+    function findPerson(line, category){
+      const words = jsNorm(line).split(' ');
+      let hits = people.filter(p => p.code && codeRe(p.code).test(line) && jsNorm(line.slice(0, line.search(codeRe(p.code)))).split(' ').length <= 9);
+      if (hits.length === 1) return { p: hits[0] };
+      if (!hits.length) {
+        hits = people.filter(p => {
+          if (p.name.length < 2) return words.join(' ') === p.name.join(' ');
+          // all parts of the name, side by side in any order, near the start of the line
+          for (let i = 0; i <= Math.min(4, words.length - p.name.length); i++) {
+            const part = words.slice(i, i + p.name.length);
+            if (part.slice().sort().join(' ') === p.name.slice().sort().join(' ')) return true;
+          }
+          return false;
+        });
+        const longest = Math.max(0, ...hits.map(p => p.name.length));
+        hits = hits.filter(p => p.name.length === longest);
+      }
+      if (hits.length > 1) {
+        const inCat = hits.filter(p => jsNorm(p.n.category) === category || jsNorm(line).includes(jsNorm(p.n.category)));
+        if (inCat.length === 1) hits = inCat; else return { ambiguous: true };
+      }
+      return hits.length ? { p: hits[0] } : null;
+    }
+
+    const blocks = [], unmatched = [];
+    let cur = null, category = '';
+    String(text || '').split(/\r?\n/).forEach(raw => {
+      const line = raw.replace(/\u00a0/g, ' ').trim();
+      if (!line) return;
+      const flat = jsNorm(line);
+      if (/^(page \d+|\d+ of \d+|\d{1,2})$/.test(flat) && !cur) return;
+      if (/^page \d+( of \d+)?$/.test(flat)) return;
+      const catIndex = cats.findIndex(c => flat === c || flat === 'category ' + c);
+      if (catIndex >= 0) { category = cats[catIndex]; cur = null; return; }
+      if (/^(judge ?s? (name|signature)|name of judge|signature|signed|date|prepared by)\b/.test(flat)) { cur = null; return; }
+      // table heading row
+      if (!/\d/.test(flat) && /\bname\b/.test(flat) && /\b(score|marks?|total)\b/.test(flat)) { cur = null; return; }
+      const found = findPerson(line, category);
+      if (found && found.p) { cur = { p: found.p, head: line, rest: [] }; blocks.push(cur); return; }
+      const looksLikeEntry = /\bCTPA[ \-]?\d+\b/i.test(line) && line.search(/\bCTPA/i) < 40
+        || /^(\d{1,3}[.)]?\s+)?\p{Lu}[\p{L}'’.\-]+(\s+\p{Lu}[\p{L}'’.\-]+){1,3}(\s*[,:|\t–\-]\s*|\s{2,})\d{1,2}(\.\d+)?(\s*\/\s*70)?($|\s*[,|\t]|\s{2,})/u.test(line) && !/(score|total|mark|comment|remark)/i.test(line);
+      if (found || looksLikeEntry) { unmatched.push(line + (found ? '  (two nominees have this name: add the voting code)' : '')); cur = null; return; }
+      if (cur) cur.rest.push(line);
+    });
+
+    const scoreLabel = /\b(?:(?:judges?['’]?|total|final|overall)\s+)?(?:score|marks?|total|points)\b\s*(?:awarded\s*)?(?:[:=\-–]|\bis\b)?\s*(\d+(?:\.\d+)?)(?!\.?\d)/i;
+    const commentLabel = /\b(?:judges?['’]?\s*)?(?:comments?|remarks?|feedback)\b\s*[:=\-–]?\s*/i;
+    const trimPunct = t => t.replace(/^[\s,;:|=\-–—./()\[\]]+/, '').replace(/[\s,;:|=\-–—(\[]+$/, '');
+
+    function readBlock(b){
+      const p = b.p;
+      // strip the code, name, category and numbering off the nominee's own line
+      let head = b.head;
+      if (p.code) head = head.replace(codeRe(p.code), '  ');
+      p.name.forEach(w => { head = head.replace(new RegExp('(^|[^\\p{L}])' + esc(w) + '(?![\\p{L}])', 'iu'), '$1 '); });
+      head = head.replace(new RegExp(esc(p.n.category).replace(/ /g, '\\s+'), 'i'), '  ');
+      head = head.replace(/^\s*\d{1,3}[.)](?!\d)/, '').replace(/\b(name|nalo code|voting code|code|nominee)\b\s*:?/gi, ' ');
+      // a serial number column in front of the name
+      if (/^\s*\d{1,3}\s+\p{L}/u.test(b.head)) head = head.replace(/^\s*\d{1,3}(?=\s)/, '');
+      head = trimPunct(head);
+
+      const lines = [head].concat(b.rest).map(l => l.replace(/\(?\s*(?:out of|over|max(?:imum)?\.?)\s*70\s*\)?/gi, ' '));
+      let score = null, problem = '', scoreLine = -1;
+      const commentAt = lines.findIndex(l => commentLabel.test(l));
+      // only look for a score before the comment starts on each line
+      const before = (l, i) => commentAt === i ? l.slice(0, l.search(commentLabel)) : l;
+      for (const re of [scoreLabel, /(\d+(?:\.\d+)?)\s*\/\s*70\b/]) {
+        for (let i = 0; i < lines.length && score === null; i++) {
+          let m = before(lines[i], i).match(re);
+          if (!m && commentAt === i) m = lines[i].slice(lines[i].search(commentLabel)).match(/(?:total\s+)?score\s*[:=]\s*(\d+(?:\.\d+)?)/i);
+          if (m) { score = Number(m[1]); scoreLine = i; }
+        }
+        if (score !== null) break;
+      }
+      let headText = head;
+      if (score === null) {
+        // table style: numbers straight after the name, or in the last column
+        const lead = head.match(/^(?:\d+(?:\.\d+)?(?:[\s,;|]+|$))+/);
+        if (lead) {
+          const nums = lead[0].match(/\d+(?:\.\d+)?/g).map(Number);
+          const last = nums[nums.length - 1];
+          if (nums.length === 1 || nums.slice(0, -1).reduce((a, x) => a + x, 0) === last) { score = last; scoreLine = 0; headText = head.slice(lead[0].length); }
+          else problem = 'several numbers, not sure which is the score';
+        } else {
+          const tail = head.match(/(?:\t|\||,|\s{2,})\s*(\d+(?:\.\d+)?)$/);
+          if (tail) { score = Number(tail[1]); scoreLine = 0; headText = head.slice(0, tail.index); }
+          else { const i = b.rest.findIndex(l => /^\d{1,2}(\.\d+)?$/.test(l)); if (i >= 0) { score = Number(b.rest[i]); scoreLine = i + 1; } }
+        }
+      }
+      let parts;
+      if (commentAt >= 0) {
+        parts = lines.slice(commentAt);
+        parts[0] = parts[0].slice(parts[0].search(commentLabel)).replace(commentLabel, '');
+      } else {
+        parts = [headText].concat(lines.slice(1));
+        if (scoreLine > 0 && /^\d+(\.\d+)?$/.test(parts[scoreLine])) parts[scoreLine] = '';
+      }
+      const comment = trimPunct(parts.map(l => l
+        .replace(new RegExp(scoreLabel.source + '(\\s*\\/\\s*70)?', 'i'), ' ')
+        .replace(/\d+(?:\.\d+)?\s*\/\s*70\b/, ' ')
+        .replace(/^\s*category\s*:.*$/i, '')).join(' ').replace(/[\t|]+/g, ' ').replace(/\s+/g, ' '));
+      if (score !== null && (score < 0 || score > 70)) { problem = score + ' is not between 0 and 70'; score = null; }
+      return { score, comment, problem };
+    }
+
+    const byRef = new Map();
+    blocks.forEach(b => {
+      const r = readBlock(b), old = byRef.get(b.p.n.ref);
+      if (!old) { byRef.set(b.p.n.ref, Object.assign({ n: b.p.n }, r)); return; }
+      if (old.score !== null && r.score !== null && old.score !== r.score) { old.problem = 'appears twice with different scores (' + old.score + ' and ' + r.score + ')'; old.conflict = true; }
+      if (old.score === null) { old.score = r.score; if (r.score !== null) old.problem = ''; }
+      if (r.comment && !old.comment.includes(r.comment)) old.comment = (old.comment + ' ' + r.comment).trim();
+    });
+    const rows = Array.from(byRef.values());
+    rows.forEach(r => {
+      if (r.conflict) r.score = null;
+      if (r.score === null && !r.problem) r.problem = 'no score found';
+      if (r.comment.length > 600) { r.comment = r.comment.slice(0, 600); r.cut = true; }
+    });
+    return { rows, unmatched };
+  }
+
+  // Word files: keep each table row on one line, columns separated by tabs.
+  async function jsDocxText(file){
+    if (!window.mammoth) await loadScript('https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js');
+    const html = (await mammoth.convertToHtml({ arrayBuffer: await file.arrayBuffer() }, { convertImage: mammoth.images.imgElement(() => Promise.resolve({ src: '' })) })).value;
+    const doc = new DOMParser().parseFromString(html.replace(/<br\s*\/?>/gi, '\n').replace(/<\/(p|li|h[1-6])>/gi, '\n</$1>'), 'text/html');
+    const out = [];
+    (function walk(el){
+      Array.from(el.children).forEach(c => {
+        if (c.tagName === 'TR') out.push(Array.from(c.children).map(td => td.textContent.replace(/\s+/g, ' ').trim()).join('\t'));
+        else if (/^(P|LI|H[1-6])$/.test(c.tagName)) out.push(c.textContent);
+        else walk(c);
+      });
+    })(doc.body);
+    return out.join('\n');
+  }
+
   (function(){
-    const status = document.getElementById('bulkStatus'), saveBtn = document.getElementById('bulkSave');
-    const say = (text, ok) => { status.textContent = text; status.style.color = ok ? '#0a7a3d' : '#c0102a'; };
-    const key = t => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    const status = document.getElementById('bulkStatus'), saveBtn = document.getElementById('bulkSave'), preview = document.getElementById('bulkPreview');
+    const say = (text, ok) => { status.textContent = text; status.style.color = ok ? '#7CFC9A' : '#FFB3B3'; };
     const approved = () => allNominees.filter(n => n.status === 'approved');
 
-    document.getElementById('bulkFill').onclick = () => {
-      const bad = []; let filled = 0;
-      document.getElementById('bulkScores').value.split('\n').filter(l => l.trim()).forEach(line => {
-        const m = line.trim().match(/^(.*?)[\s,;:=\t-]+(\d+(?:\.\d+)?)\s*(?:\/\s*70)?$/);
-        const who = m && key(m[1]);
-        const hits = m ? approved().filter(n => key(n.naloCode) === who || key(n.name) === who) : [];
-        const box = hits.length === 1 && document.getElementById('score-' + hits[0].ref);
-        if (!box || Number(m[2]) > 70) { bad.push(line.trim()); return; }
-        box.value = m[2]; filled++;
+    function table(rows){
+      preview.innerHTML = rows.length ? '<table class="ex-table"><thead><tr><th>Nominee</th><th>Score /70</th><th>Judges\' comment</th></tr></thead><tbody>' + rows.map(r =>
+        '<tr><td><b>' + exEsc(r.n.name) + '</b><br><span style="opacity:.6;font-size:12px;">' + exEsc(r.n.category) + '</span></td><td><b>' + (r.score === null || r.score === undefined ? '—' : r.score) + '</b>' +
+        (r.problem ? '<div style="color:#FFD700;font-size:12px;">⚠ ' + exEsc(r.problem) + '</div>' : '') + '</td><td>' + exEsc(r.comment || '—') +
+        (r.cut ? '<div style="color:#FFD700;font-size:12px;">⚠ cut to 600 characters</div>' : '') + '</td></tr>').join('') + '</tbody></table>' : '';
+    }
+
+    // Fill the nominee boxes below from the text, and show what was read.
+    function readText(text){
+      renderJudgeGroups();
+      document.querySelectorAll('#judgeGroups .score-input, #judgeGroups .remarks-input').forEach(el => { el.value = el.defaultValue; });
+      const { rows, unmatched } = jsParse(text, approved());
+      rows.forEach(r => {
+        const box = document.getElementById('score-' + r.n.ref), rem = document.getElementById('rem-' + r.n.ref);
+        if (r.conflict) return;
+        if (box && r.score !== null) box.value = r.score;
+        if (rem && r.comment) rem.value = r.comment;
       });
-      say('Filled ' + filled + ' box(es). Check them, then press Submit all scores.' + (bad.length ? '\nNOT matched or invalid:\n' + bad.join('\n') : ''), !bad.length);
+      table(rows);
+      if (!rows.length) { say('No approved nominee was found. Check that the file has their voting codes or full names.' + (unmatched.length ? '\nNot matched:\n' + unmatched.slice(0, 15).join('\n') : ''), false); return; }
+      const warn = rows.filter(r => r.problem).length;
+      say('Read ' + rows.length + ' nominee(s). Check the table, then press "Submit scores & comments". To correct anything, edit the boxes further down.' +
+        (warn ? '\n⚠ ' + warn + ' need your attention (see the table).' : '') +
+        (unmatched.length ? '\n⚠ Not matched to any approved nominee:\n' + unmatched.slice(0, 15).join('\n') : ''), !warn && !unmatched.length);
+    }
+
+    document.getElementById('bulkFill').onclick = () => {
+      const t = document.getElementById('bulkScores').value;
+      if (!t.trim()) { say('Paste some text first, or choose a file.', false); return; }
+      readText(t);
     };
 
+    document.getElementById('bulkFile').addEventListener('change', async e => {
+      const f = e.target.files[0]; if (!f) return;
+      e.target.value = '';
+      preview.innerHTML = '';
+      if (/\.doc$/i.test(f.name)) { say('Old Word (.doc) files cannot be read. Open it in Word, choose Save As, pick .docx, then upload that.', false); return; }
+      say('Reading ' + f.name + '…', true);
+      saveBtn.disabled = true;
+      try {
+        const text = /\.docx$/i.test(f.name) ? await jsDocxText(f) : await fileToText(f);
+        if (!text.trim()) say('No text found in ' + f.name + '. A scanned or photographed page cannot be read: use the original Word file or a typed PDF.', false);
+        else { document.getElementById('bulkScores').value = text; readText(text); }
+      } catch (err) { say('Could not read ' + f.name + ': ' + err.message, false); }
+      saveBtn.disabled = false;
+    });
+
     saveBtn.onclick = async () => {
-      const changes = [], invalid = [];
+      const changes = [], invalid = [], noScore = [];
       approved().forEach(n => {
-        const box = document.getElementById('score-' + n.ref);
-        if (!box || box.value === '') return;
+        const box = document.getElementById('score-' + n.ref), rem = document.getElementById('rem-' + n.ref);
+        if (!box) return;
+        const remarks = rem ? rem.value.trim() : (n.judgeRemarks || '');
+        const newRemarks = remarks !== String(n.judgeRemarks || '').trim();
+        if (box.value === '') { if (newRemarks) noScore.push(n.name); return; }
         const score = Number(box.value);
         if (isNaN(score) || score < 0 || score > 70) invalid.push(n.name);
-        else if (n.judgeScore === null || n.judgeScore === undefined || Number(n.judgeScore) !== score) changes.push({ n, score });
+        else if (newRemarks || n.judgeScore === null || n.judgeScore === undefined || n.judgeScore === '' || Number(n.judgeScore) !== score) changes.push({ n, score, remarks });
       });
       if (invalid.length) { say('Nothing saved. Scores must be 0 to 70. Check: ' + invalid.join(', '), false); return; }
-      if (!changes.length) { say('No new or changed scores to save.', false); return; }
-      if (!confirm('Save ' + changes.length + ' score(s)?')) return;
+      if (noScore.length) { say('Nothing saved. A comment needs a score. Enter a score below for: ' + noScore.join(', '), false); return; }
+      if (!changes.length) { say('No new or changed scores or comments to save.', false); return; }
+      if (!confirm('Save scores and comments for ' + changes.length + ' nominee(s)?')) return;
       saveBtn.disabled = true;
-      const failed = [];
+      const failed = [], done = [];
       for (let i = 0; i < changes.length; i++) {
         const c = changes[i];
         say('Saving ' + (i + 1) + ' of ' + changes.length + '\u2026 do not close this page.', true);
         try {
-          const d = await api('setJudgeScore', { ref: c.n.ref, score: c.score });
-          if (d.status === 'ok') c.n.judgeScore = c.score; else failed.push(c);
+          const d = await api('setJudgeScore', { ref: c.n.ref, score: c.score, remarks: c.remarks });
+          if (d.status !== 'ok') { failed.push(c); continue; }
+          // look the nominee up again: the 30-second refresh may have replaced the list
+          const nom = allNominees.find(n => n.ref === c.n.ref) || c.n;
+          nom.judgeScore = c.score; nom.judgeRemarks = c.remarks;
+          const box = document.getElementById('score-' + c.n.ref), rem = document.getElementById('rem-' + c.n.ref);
+          if (box) box.defaultValue = box.value;
+          if (rem) rem.defaultValue = rem.value;
+          done.push(c);
         } catch (e) { failed.push(c); }
       }
       saveBtn.disabled = false;
       renderJudgeGroups();
-      failed.forEach(c => { const box = document.getElementById('score-' + c.n.ref); if (box) box.value = c.score; });
-      say(failed.length ? '\u274c Saved ' + (changes.length - failed.length) + '. Failed: ' + failed.map(c => c.n.name).join(', ') + '. Press Submit again.'
-        : '\u2705 Success! ' + changes.length + ' score(s) saved.', !failed.length);
+      table(done);
+      say(failed.length ? '\u274c Saved ' + done.length + '. Failed: ' + failed.map(c => c.n.name).join(', ') + '. Press Submit again.'
+        : '\u2705 Success! ' + done.length + ' nominee(s) saved. Their scores and comments are shown below.', !failed.length);
     };
   })();
 
