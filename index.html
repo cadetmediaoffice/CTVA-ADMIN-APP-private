@@ -244,16 +244,18 @@ table.ex-table{width:100%;border-collapse:collapse;font-size:13.5px;}
     </div>
 
     <div class="pane" id="pane-leaderboard">
-      <p style="opacity:.75;font-size:13.5px;line-height:1.6;margin-bottom:12px;">Makes ready-to-share leaderboard pictures from the current vote counts: every approved nominee ranked from the highest votes to the lowest, in the CTVA templates. Make sure the votes are up to date first (Import votes or Log Votes tab).</p>
+      <p style="opacity:.75;font-size:13.5px;line-height:1.6;margin-bottom:12px;">Makes ready-to-share leaderboard pictures from the current vote counts and judges' scores: every approved nominee ranked from highest to lowest, in the CTVA templates. Make sure the votes are up to date first (Import votes or Log Votes tab).</p>
+      <label class="lb-field" for="lbMode">Rank by</label>
+      <select id="lbMode" class="lb-input"><option value="half">Website category score (50/50)</option><option value="overall">Overall Best and runners-up (category winners only)</option><option value="add">Votes plus judges' bonus (votes × score ÷ 70)</option><option value="votes">Votes only</option></select>
       <label class="lb-field" for="lbStyle">Picture style</label>
       <select id="lbStyle" class="lb-input"><option value="auto">Picture 1 blue "High Scores", the rest maroon "Standings"</option><option value="blue">All blue "High Scores"</option><option value="maroon">All maroon "Standings"</option></select>
       <label class="lb-field" for="lbPer">Nominees per picture</label>
-      <input type="number" id="lbPer" class="lb-input" value="14" min="5" max="20">
-      <label style="display:block;margin:12px 0 4px;font-size:14px;cursor:pointer;"><input type="checkbox" id="lbSkip0" checked> Leave out nominees with 0 votes</label>
+      <input type="number" id="lbPer" class="lb-input" value="8" min="5" max="20">
+      <label style="display:block;margin:12px 0 4px;font-size:14px;cursor:pointer;"><input type="checkbox" id="lbSkip0" checked> Leave out nominees with no votes and no score</label>
       <label class="lb-field" for="lbEnds">Voting line</label>
       <input type="text" id="lbEnds" class="lb-input" value="VOTING IS ONGOING — ENDS 31 DECEMBER 2026">
       <label class="lb-field" for="lbNote">Note on picture 1 (blue style only, leave empty to hide)</label>
-      <input type="text" id="lbNote" class="lb-input" value="ADJUDICATORS' SCORES ARE PENDING AND WILL BE ADDED TO THE VOTE TOTALS">
+      <input type="text" id="lbNote" class="lb-input" value="ADJUDICATORS' SCORES HAVE BEEN ADDED">
       <label class="lb-field" for="lbTarget">Bottom line</label>
       <input type="text" id="lbTarget" class="lb-input" value="TARGET: 200+ VOTES FOR EVERY NOMINEE — KEEP VOTING!">
       <div style="margin-top:14px;"><button class="ex-btn" id="lbGo">Make leaderboard pictures</button> <button class="ex-btn ghost" id="lbDlAll" style="display:none;">⬇ Download all</button></div>
@@ -1179,10 +1181,36 @@ table.ex-table{width:100%;border-collapse:collapse;font-size:13.5px;}
     }
   }
   function lbVotesText(v){ return v.toLocaleString('en-US') + (v === 1 ? ' vote' : ' votes'); }
+  function lbHasScore(n){ return n.judgeScore !== null && n.judgeScore !== undefined && n.judgeScore !== ''; }
+  function lbPill(r){ return r.lbMode === 'half' ? (lbHasScore(r) && Number(r.judgeScore) > 0 ? r.lbTotal.toFixed(1) + '%' : 'No score') : r.lbMode === 'overall' ? r.lbTotal.toFixed(2) + '%' : r.lbMode === 'add' ? r.lbTotal.toLocaleString('en-US') + ' pts' : lbVotesText(r.votes || 0); }
+  function lbDetail(r){ return r.lbMode === 'votes' ? '' : (r.lbMode === 'add' ? '' : String(r.category || '').replace(/^Best /, '') + '  |  ') + lbVotesText(r.votes || 0) + '  |  Judges: ' + (lbHasScore(r) ? r.judgeScore + '/70' : 'no score'); }
   function lbLabel(n){ return n.name + (n.naloCode ? '  (' + n.naloCode + ')' : ''); }
 
+  // Website 50/50 rows: name on top, then three separate boxes (votes, judges, total) so each figure is easy to read.
+  function lbSplit(rows){ return rows[0].lbMode === 'half' || rows[0].lbMode === 'overall'; }
+  function lbSplitRow(c, r, rank, x, y, w, h, t){
+    const F = 'Arial, Helvetica, sans-serif', d = r.lbMode === 'overall' ? 2 : 1, first = rank === 1;
+    const scored = lbHasScore(r) && Number(r.judgeScore) > 0, votes = Number(r.votes) || 0;
+    const jp = scored ? Number((Math.min(100, r.judgeScore / 70 * 100) * 0.5).toFixed(d)) : 0;
+    const vp = scored ? r.lbTotal.toFixed(d) - jp : Math.min(100, r.lbTop > 0 ? votes / r.lbTop * 100 : 0) * 0.5;   // parts always add up to the total
+    lbRoundRect(c, x, y, w, h, 16); c.fillStyle = first ? t.firstBg : t.bg; c.fill(); c.lineWidth = first ? 5 : 3; c.strokeStyle = t.line; c.stroke();
+    c.textAlign = 'center'; c.fillStyle = t.accent; lbFit(c, String(rank), 76, 54, '900', F, 22); c.fillText(String(rank), x + 50, y + 52);
+    const lx = x + 100, lw = w - 114;
+    c.textAlign = 'left'; c.fillStyle = '#ffffff'; lbFit(c, lbLabel(r), lw, 36, '800', F, 18); c.fillText(lbLabel(r), lx, y + 42);
+    c.fillStyle = t.soft; lbFit(c, String(r.category || ''), lw, 22, '700', F, 14); c.fillText(String(r.category || ''), lx, y + 70);
+    const gap = 10, bw = (w - 28 - gap * 2) / 3, by = y + 82, bh = 86;
+    [['VOTES: ' + votes.toLocaleString('en-US'), vp.toFixed(d) + '%'],
+     ['JUDGES: ' + (scored ? r.judgeScore + '/70' : 'none'), scored ? jp.toFixed(d) + '%' : '-'],
+     ['TOTAL SCORE', scored ? r.lbTotal.toFixed(d) + '%' : 'No score']].forEach((cell, k) => {
+      const bx = x + 14 + k * (bw + gap), total = k === 2;
+      lbRoundRect(c, bx, by, bw, bh, 12); c.fillStyle = total ? t.totalBg : 'rgba(255,255,255,0.10)'; c.fill();
+      c.textAlign = 'center'; c.fillStyle = total ? '#1b1405' : t.soft; lbFit(c, cell[0], bw - 16, 24, '800', F, 14); c.fillText(cell[0], bx + bw / 2, by + 30);
+      c.fillStyle = total ? '#1b1405' : '#ffffff'; lbFit(c, cell[1], bw - 16, 40, '900', F, 18); c.fillText(cell[1], bx + bw / 2, by + 72);
+    });
+  }
+
   function lbDrawMaroon(rows, startRank, o){
-    const n = rows.length, ROW = 66, STEP = 76, top = 470, H = top + n * STEP + 40 + 130;
+    const n = rows.length, split = lbSplit(rows), ROW = split ? 182 : 66, STEP = split ? 194 : 76, top = 470, H = top + n * STEP + 40 + 130;
     const cv = document.createElement('canvas'); cv.width = LB_W; cv.height = H; const c = cv.getContext('2d');
     c.fillStyle = lbGrad(c, 0, 0, 0, H, ['#5e101c', '#3f0b14', '#2a060c', '#1f0409']); c.fillRect(0, 0, LB_W, H);
     const rg = c.createRadialGradient(LB_W / 2, 180, 20, LB_W / 2, 180, 620); rg.addColorStop(0, 'rgba(255,170,90,0.20)'); rg.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = rg; c.fillRect(0, 0, LB_W, 700);
@@ -1199,18 +1227,20 @@ table.ex-table{width:100%;border-collapse:collapse;font-size:13.5px;}
     c.beginPath(); c.moveTo(170, ry); c.lineTo(910, ry); c.lineTo(940, ry + rh / 2); c.lineTo(910, ry + rh); c.lineTo(170, ry + rh); c.lineTo(140, ry + rh / 2); c.closePath();
     c.fillStyle = '#4b0a15'; c.fill(); c.strokeStyle = '#e0a060'; c.lineWidth = 4; c.stroke();
     const vs = rows.map(r => r.votes || 0), lo = Math.min.apply(null, vs), hi = Math.max.apply(null, vs);
-    const ribbon = '★ STANDINGS: ' + lo + ' – ' + hi + ' VOTES ★'; c.fillStyle = lbGrad(c, 0, ry, 0, ry + rh, ['#ffe2b0', '#e0a060']); lbFit(c, ribbon, 700, 40, 'bold', 'Arial, Helvetica, sans-serif', 22); c.fillText(ribbon, LB_W / 2, ry + rh / 2 + 14);
+    const ribbon = rows[0].lbMode === 'votes' ? '★ STANDINGS: ' + lo + ' – ' + hi + ' VOTES ★' : '★ STANDINGS: VOTES + JUDGES ★'; c.fillStyle = lbGrad(c, 0, ry, 0, ry + rh, ['#ffe2b0', '#e0a060']); lbFit(c, ribbon, 700, 40, 'bold', 'Arial, Helvetica, sans-serif', 22); c.fillText(ribbon, LB_W / 2, ry + rh / 2 + 14);
     // rows
     rows.forEach((r, i) => {
       const y = top + i * STEP, x = 50, w = 980;
+      if (split) { lbSplitRow(c, r, startRank + i, x, y, w, ROW, { bg: '#1c1c23', firstBg: '#4a2a14', line: '#d9925a', accent: '#eeb27a', soft: '#e8c39c', totalBg: '#eeb27a' }); return; }
       lbRoundRect(c, x, y, w, ROW, 16); c.fillStyle = lbGrad(c, 0, y, 0, y + ROW, ['#25252e', '#15151b']); c.fill();
       c.lineWidth = 3; c.strokeStyle = lbGrad(c, 0, y, 0, y + ROW, ['#e8a76c', '#9a5a2a']); c.stroke();
       lbRoundRect(c, x, y, 96, ROW, 16); c.fillStyle = lbGrad(c, 0, y, 0, y + ROW, ['#e9ac74', '#b46f3a']); c.fill();
       c.fillStyle = '#3b1a0a'; c.textAlign = 'center'; lbFit(c, String(startRank + i), 76, 38, 'bold', 'Arial, Helvetica, sans-serif', 20); c.fillText(String(startRank + i), x + 48, y + ROW / 2 + 13);
       const pw = 214, ph = 48, px = x + w - pw - 14, py = y + (ROW - ph) / 2;
       lbRoundRect(c, px, py, pw, ph, 14); c.fillStyle = lbGrad(c, 0, py, 0, py + ph, ['#eeb27a', '#b9733d']); c.fill();
-      c.fillStyle = '#3b1a0a'; lbFit(c, lbVotesText(r.votes || 0), pw - 24, 31, 'bold', 'Arial, Helvetica, sans-serif', 16); c.fillText(lbVotesText(r.votes || 0), px + pw / 2, py + ph / 2 + 11);
-      c.textAlign = 'left'; c.fillStyle = '#ffffff'; const label = lbLabel(r); lbFit(c, label, px - (x + 120) - 20, 34, 'bold', 'Arial, Helvetica, sans-serif', 16); c.fillText(label, x + 120, y + ROW / 2 + 12);
+      c.fillStyle = '#3b1a0a'; lbFit(c, lbPill(r), pw - 24, 31, 'bold', 'Arial, Helvetica, sans-serif', 16); c.fillText(lbPill(r), px + pw / 2, py + ph / 2 + 11);
+      c.textAlign = 'left'; c.fillStyle = '#ffffff'; const label = lbLabel(r); lbFit(c, label, px - (x + 120) - 20, 34, 'bold', 'Arial, Helvetica, sans-serif', 16); c.fillText(label, x + 120, y + ROW / 2 + (lbDetail(r) ? 2 : 12));
+      if (lbDetail(r)) { c.fillStyle = '#e8b57c'; lbFit(c, lbDetail(r), px - (x + 120) - 20, 20, '600', 'Arial, Helvetica, sans-serif', 12); c.fillText(lbDetail(r), x + 120, y + ROW - 9); }
     });
     // footer
     const fy = top + n * STEP + 14; c.strokeStyle = lbGrad(c, 0, 0, LB_W, 0, ['rgba(232,168,102,0)', '#e8a866', 'rgba(232,168,102,0)']); c.lineWidth = 3; c.beginPath(); c.moveTo(40, fy); c.lineTo(LB_W - 40, fy); c.stroke();
@@ -1220,7 +1250,7 @@ table.ex-table{width:100%;border-collapse:collapse;font-size:13.5px;}
   }
 
   function lbDrawBlue(rows, startRank, o){
-    const n = rows.length, ROW = 70, STEP = 82, top = 520, bigNote = (startRank === 1 ? 1 : 0), noteOn = !!(o.note && startRank === 1), footH = 46 + (bigNote ? 46 : 0) + 38 + (noteOn ? 36 : 4) + 36, H = top + n * STEP + 20 + footH + 46;
+    const n = rows.length, split = lbSplit(rows), ROW = split ? 182 : 70, STEP = split ? 194 : 82, top = 520, bigNote = (startRank === 1 ? 1 : 0), noteOn = !!(o.note && startRank === 1), footH = 46 + (bigNote ? 46 : 0) + 38 + (noteOn ? 36 : 4) + 36, H = top + n * STEP + 20 + footH + 46;
     const cv = document.createElement('canvas'); cv.width = LB_W; cv.height = H; const c = cv.getContext('2d');
     c.fillStyle = lbGrad(c, 0, 0, 0, H, ['#0d2a63', '#08183c', '#040c22']); c.fillRect(0, 0, LB_W, H);
     [[180, 0.10], [LB_W / 2, 0.14], [LB_W - 180, 0.10]].forEach(s => { const g = c.createLinearGradient(0, 0, 0, 700); g.addColorStop(0, 'rgba(180,215,255,' + s[1] + ')'); g.addColorStop(1, 'rgba(180,215,255,0)'); c.fillStyle = g; c.beginPath(); c.moveTo(s[0] - 20, 0); c.lineTo(s[0] + 20, 0); c.lineTo(s[0] + 260, 700); c.lineTo(s[0] - 260, 700); c.closePath(); c.fill(); });
@@ -1240,17 +1270,19 @@ table.ex-table{width:100%;border-collapse:collapse;font-size:13.5px;}
     // rows
     rows.forEach((r, i) => {
       const rank = startRank + i, y = top + i * STEP, x = 56, w = LB_W - 112, first = rank === 1;
+      if (split) { lbSplitRow(c, r, rank, x, y, w, ROW, { bg: '#111e42', firstBg: '#4a3808', line: '#d7a532', accent: '#ffe58a', soft: '#d5def0', totalBg: '#ffd964' }); return; }
       lbRoundRect(c, x, y, w, ROW, 14);
       c.fillStyle = first ? lbGrad(c, 0, y, 0, y + ROW, ['#fbe08a', '#d9a02a', '#a8720f']) : lbGrad(c, 0, y, 0, y + ROW, ['#16254a', '#0a132c']); c.fill();
       c.lineWidth = first ? 4 : 3; c.strokeStyle = rank <= 3 ? lbGrad(c, 0, y, 0, y + ROW, ['#fff0a8', '#c8901c']) : 'rgba(215,165,50,0.65)'; c.stroke();
       c.textAlign = 'center'; c.fillStyle = first ? '#2a1a02' : lbGrad(c, 0, y, 0, y + ROW, ['#ffe58a', '#d79a24']); lbFit(c, String(rank), 80, rank <= 3 ? 58 : 46, '900', 'Arial, Helvetica, sans-serif', 22); c.fillText(String(rank), x + 52, y + ROW / 2 + (rank <= 3 ? 20 : 16));
       const pw = 236, ph = 54, px = x + w - pw - 12, py = y + (ROW - ph) / 2;
       lbRoundRect(c, px, py, pw, ph, 16); c.fillStyle = lbGrad(c, 0, py, 0, py + ph, ['#ffd964', '#d9981c']); c.fill(); c.lineWidth = 2; c.strokeStyle = '#8a5d0b'; c.stroke();
-      c.fillStyle = '#1b1405'; lbFit(c, lbVotesText(r.votes || 0), pw - 24, 35, '900', 'Arial, Helvetica, sans-serif', 16); c.fillText(lbVotesText(r.votes || 0), px + pw / 2, py + ph / 2 + 12);
-      c.textAlign = 'left'; const maxW = px - (x + 112) - 18, nm = r.name, code = r.naloCode ? '  (' + r.naloCode + ')' : '';
+      c.fillStyle = '#1b1405'; lbFit(c, lbPill(r), pw - 24, 35, '900', 'Arial, Helvetica, sans-serif', 16); c.fillText(lbPill(r), px + pw / 2, py + ph / 2 + 12);
+      c.textAlign = 'left'; const maxW = px - (x + 112) - 18, det = lbDetail(r), ny = y + ROW / 2 + (det ? 3 : 13), nm = r.name, code = r.naloCode ? '  (' + r.naloCode + ')' : '';
       let s = lbFit(c, nm + code, maxW, 38, '800', 'Arial, Helvetica, sans-serif', 16);
-      c.fillStyle = first ? '#1f1403' : '#f6e7b4'; c.font = '800 ' + s + 'px Arial, Helvetica, sans-serif'; c.fillText(nm, x + 112, y + ROW / 2 + 13);
-      const nw = c.measureText(nm).width; c.fillStyle = first ? '#4a3208' : '#d9b45a'; c.font = 'italic 700 ' + Math.round(s * 0.78) + 'px Arial, Helvetica, sans-serif'; c.fillText(code, x + 112 + nw, y + ROW / 2 + 13);
+      c.fillStyle = first ? '#1f1403' : '#f6e7b4'; c.font = '800 ' + s + 'px Arial, Helvetica, sans-serif'; c.fillText(nm, x + 112, ny);
+      const nw = c.measureText(nm).width; c.fillStyle = first ? '#4a3208' : '#d9b45a'; c.font = 'italic 700 ' + Math.round(s * 0.78) + 'px Arial, Helvetica, sans-serif'; c.fillText(code, x + 112 + nw, ny);
+      if (det) { c.fillStyle = first ? '#2a1a02' : '#c9d4ea'; lbFit(c, det, maxW, 21, '700', 'Arial, Helvetica, sans-serif', 12); c.fillText(det, x + 112, y + ROW - 10); }
     });
     // footer box
     const fy = top + n * STEP + 20; lbRoundRect(c, 56, fy, LB_W - 112, footH, 18); c.fillStyle = 'rgba(8,20,52,0.95)'; c.fill(); c.lineWidth = 4; c.strokeStyle = lbGrad(c, 0, fy, 0, fy + footH, ['#ffe58a', '#b27a12']); c.stroke();
@@ -1272,7 +1304,39 @@ table.ex-table{width:100%;border-collapse:collapse;font-size:13.5px;}
     const out = document.getElementById('lbOut'), msg = document.getElementById('lbMsg');
     const skip0 = document.getElementById('lbSkip0').checked, per = Math.max(5, Math.min(20, parseInt(document.getElementById('lbPer').value, 10) || 13)), style = document.getElementById('lbStyle').value;
     const o = { ends: document.getElementById('lbEnds').value.trim(), target: document.getElementById('lbTarget').value.trim(), note: document.getElementById('lbNote').value.trim() };
-    const ranked = allNominees.filter(n => n.status === 'approved' && (!skip0 || (n.votes || 0) > 0)).slice().sort((a, b) => (b.votes || 0) - (a.votes || 0) || String(a.name).localeCompare(String(b.name)));
+    const mode = document.getElementById('lbMode').value;
+    if (mode === 'votes' && o.note === "ADJUDICATORS' SCORES HAVE BEEN ADDED") o.note = '';
+    const pool = allNominees.filter(n => n.status === 'approved' && (!skip0 || (n.votes || 0) > 0 || (mode !== 'votes' && lbHasScore(n))));
+    let ranked;
+    if (mode === 'half' || mode === 'overall') {
+      // Same formula as the Apps Script (naadPushResults_ and showOverallAwards): 50% judges, 50% votes, 200-vote minimum per category.
+      const scored = n => lbHasScore(n) && Number(n.judgeScore) > 0;
+      const score = (n, top) => 0.5 * Math.min(100, Number(n.judgeScore) / 70 * 100) + 0.5 * Math.min(100, top > 0 ? (Number(n.votes) || 0) / top * 100 : 0);
+      const cats = {};
+      allNominees.filter(n => n.status === 'approved').forEach(n => { const k = String(n.category).replace(/\s+/g, ' ').trim(); (cats[k] = cats[k] || []).push(n); });
+      const all = [], winners = [];
+      Object.values(cats).forEach(g => {
+        const top = Math.max(200, ...g.map(n => Number(n.votes) || 0));
+        const list = g.map(n => Object.assign({}, n, { lbMode: mode, raw: scored(n) ? score(n, top) : -1 }));
+        list.forEach(n => { n.lbTop = top; n.lbTotal = Math.round(n.raw * 10) / 10; all.push(n); });
+        const w = list.filter(scored).sort((a, b) => b.raw - a.raw || b.judgeScore - a.judgeScore || (b.votes || 0) - (a.votes || 0))[0];
+        if (w) winners.push(w);
+      });
+      if (mode === 'overall') {
+        const best = Math.max(0, ...winners.map(n => Number(n.votes) || 0));
+        winners.forEach(n => { n.lbTop = best; n.lbTotal = score(n, best); });
+        ranked = winners.sort((a, b) => b.lbTotal - a.lbTotal || b.judgeScore - a.judgeScore);
+      } else {
+        const keep = new Set(pool.map(n => n.ref));
+        ranked = all.filter(n => keep.has(n.ref)).sort((a, b) => (scored(b) ? b.lbTotal : -1) - (scored(a) ? a.lbTotal : -1) || (b.judgeScore || 0) - (a.judgeScore || 0) || (b.votes || 0) - (a.votes || 0));
+      }
+    } else {
+      ranked = pool.map(n => {
+        const v = Number(n.votes) || 0, j = lbHasScore(n) ? Number(n.judgeScore) : 0;
+        return Object.assign({}, n, { lbMode: mode, lbTotal: mode === 'add' ? Math.round(v + v * j / 70) : v });
+      }).sort((a, b) => b.lbTotal - a.lbTotal || (b.votes || 0) - (a.votes || 0) || String(a.name).localeCompare(String(b.name)));
+    }
+    const noScore = mode === 'votes' ? [] : pool.filter(n => !lbHasScore(n) || !(Number(n.judgeScore) > 0));
     out.innerHTML = ''; lbCanvases = [];
     if (!ranked.length) { msg.className = 'log-status err'; msg.textContent = 'No approved nominees with votes yet. Import or log the votes first.'; document.getElementById('lbDlAll').style.display = 'none'; return; }
     const pages = Math.ceil(ranked.length / per), size = Math.ceil(ranked.length / pages);   // spread evenly so the last picture is never nearly empty
@@ -1295,6 +1359,7 @@ table.ex-table{width:100%;border-collapse:collapse;font-size:13.5px;}
       cv.dataset.name = name; out.appendChild(card);
     }
     msg.className = 'log-status ok'; msg.textContent = ranked.length + ' nominees ranked, ' + pages + ' picture' + (pages > 1 ? 's' : '') + ' ready. Tap Download under each one.';
+    if (noScore.length) { msg.className = 'log-status err'; msg.textContent += ' Warning: ' + noScore.length + ' have no judges\' score yet (' + (mode === 'add' ? 'no bonus' : 'not ranked for awards') + '): ' + noScore.map(n => n.name).join(', ') + '.'; }
     document.getElementById('lbDlAll').style.display = pages > 1 ? 'inline-block' : 'none';
   }
   document.getElementById('lbGo').addEventListener('click', lbGenerate);
